@@ -27,8 +27,8 @@ and points here.
 - `Command` interface `data` field must accept `SlashCommandBuilder | SlashCommandOptionsOnlyBuilder` (discord.js v14 quirk).
 - Admin-only commands use the `adminOnly: true` flag on the command export.
 - The admin user ID is `286876274037882880` (Wes) — used in `/pick` for admin overrides.
-- All data is persisted to `data/schedule.json` — no database.
-- Reads/writes are synchronous (file is tiny). Every command reads fresh from disk so hand-edits work without restart.
+- Live schedule data is persisted to `data/dewey.sqlite` (SQLite). `data/schedule.json` is a legacy first-start import and recovery backup, not the live source of truth.
+- Schedule reads/writes are synchronous. Commands read fresh from SQLite; after migration, make schedule changes through Discord commands rather than editing the database or JSON backup directly.
 - ESM throughout (`"type": "module"` in package.json). Use `fileURLToPath(import.meta.url)` for `__dirname` equivalent.
 - PM2 ecosystem file must be `.cjs`.
 - Months are integers 1–11 (December is always skipped). `RotationSlot` has `year` + `month`.
