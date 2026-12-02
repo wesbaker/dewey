@@ -1,9 +1,9 @@
 @font-face {
   font-family: "Cormorant Garamond";
-  src: url("/fonts/cormorant-garamond-latin.woff2") format("woff2");
+  src: url("/fonts/cormorant-garamond-latin.e027321a.woff2") format("woff2");
   font-style: normal;
   font-weight: 300 700;
-  font-display: swap;
+  font-display: optional;
 }
 
 :root {

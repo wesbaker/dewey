@@ -77,7 +77,7 @@ export function createWebServer(config: WebConfig) {
     ["/", ["index.html", "text/html"]],
     ["/app.js", ["app.js", "text/javascript"]],
     ["/style.css", ["style.css", "text/css"]],
-    ["/fonts/cormorant-garamond-latin.woff2", ["fonts/cormorant-garamond-latin.woff2", "font/woff2"]],
+    ["/fonts/cormorant-garamond-latin.e027321a.woff2", ["fonts/cormorant-garamond-latin.e027321a.woff2", "font/woff2", "public, max-age=31536000, immutable"]],
     ["/icon.svg", ["icon.svg", "image/svg+xml"]],
   ]);
 
@@ -102,7 +102,8 @@ export function createWebServer(config: WebConfig) {
     }
     const asset = assets.get(path);
     if ((method === "GET" || method === "HEAD") && asset) {
-      const [filename, contentType] = asset;
+      const [filename, contentType, cacheControl] = asset;
+      if (cacheControl) res.setHeader("Cache-Control", cacheControl);
       const file = new URL(filename === "icon.svg" ? "../../icon.svg" : `../../web/${filename}`, import.meta.url);
       const content = method === "HEAD" ? undefined : readFileSync(file);
       res.writeHead(200, { "Content-Type": contentType }).end(content);

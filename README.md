@@ -65,6 +65,9 @@ Goodreads changes that endpoint.
 Dewey serves Cormorant Garamond for its wordmark, headings, and book titles.
 The bundled Latin webfont uses the [SIL Open Font License](web/fonts/cormorant-garamond-OFL.txt).
 
+The homepage preloads the versioned font and caches it for repeat visits.
+On a slow first load, the browser can keep the fallback serif for that visit.
+
 To enable it on the Raspberry Pi, add these to the existing Dewey `.env`:
 
 ```dotenv

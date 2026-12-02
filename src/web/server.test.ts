@@ -57,14 +57,20 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-it("serves the heading font referenced by the stylesheet", async () => {
-  const path = "/fonts/cormorant-garamond-latin.woff2";
+it("preloads and caches the same heading font referenced by the stylesheet", async () => {
+  const path = "/fonts/cormorant-garamond-latin.e027321a.woff2";
+  const page = await request("/");
+  expect(page.body).toContain(`rel="preload" href="${path}" as="font" type="font/woff2" crossorigin`);
+  expect(page.headers.get("cache-control")).toEqual(["no-store"]);
+
   const css = await request("/style.css");
   expect(css.body).toContain(`url("${path}")`);
+  expect(css.body).toContain("font-display: optional");
 
   const font = await request(path);
   expect(font.status).toBe(200);
   expect(font.headers.get("content-type")).toEqual(["font/woff2"]);
+  expect(font.headers.get("cache-control")).toEqual(["public, max-age=31536000, immutable"]);
   expect(font.body.startsWith("wOF2")).toBe(true);
 });
 
