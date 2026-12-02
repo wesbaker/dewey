@@ -66,7 +66,7 @@ Goodreads changes that endpoint.
 The schedule and past picks show a small cover alongside each selected book.
 Dewey stores Goodreads cover URLs in SQLite and loads the artwork from its
 original host. Picks without available artwork display a placeholder.
-The deploy workflow looks up missing covers for existing Goodreads links.
+The deploy workflow fills in missing covers from verified URLs for older picks and looks up the rest on Goodreads.
 After a manual deployment or historical import, run `npm run backfill:covers`
 from the Dewey directory to do the same. The command can be rerun without
 changing any picks.
