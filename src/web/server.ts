@@ -77,6 +77,7 @@ export function createWebServer(config: WebConfig) {
     ["/", ["index.html", "text/html"]],
     ["/app.js", ["app.js", "text/javascript"]],
     ["/style.css", ["style.css", "text/css"]],
+    ["/fonts/cormorant-garamond-latin.woff2", ["fonts/cormorant-garamond-latin.woff2", "font/woff2"]],
     ["/icon.svg", ["icon.svg", "image/svg+xml"]],
   ]);
 

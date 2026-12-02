@@ -57,6 +57,17 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+it("serves the heading font referenced by the stylesheet", async () => {
+  const path = "/fonts/cormorant-garamond-latin.woff2";
+  const css = await request("/style.css");
+  expect(css.body).toContain(`url("${path}")`);
+
+  const font = await request(path);
+  expect(font.status).toBe(200);
+  expect(font.headers.get("content-type")).toEqual(["font/woff2"]);
+  expect(font.body.startsWith("wOF2")).toBe(true);
+});
+
 it("sorts upcoming assignments and shows only past months with books", () => {
   const schedule: Schedule = {
     members: [{ discordId: "111", name: "Alice" }, { discordId: "222", name: "Bob" }],

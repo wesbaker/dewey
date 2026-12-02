@@ -62,6 +62,9 @@ before saving. If Goodreads metadata is unavailable, you can still save the
 link. Search uses Goodreads’ website autocomplete and may be unavailable if
 Goodreads changes that endpoint.
 
+Dewey serves Cormorant Garamond for its wordmark, headings, and book titles.
+The bundled Latin webfont uses the [SIL Open Font License](web/fonts/cormorant-garamond-OFL.txt).
+
 To enable it on the Raspberry Pi, add these to the existing Dewey `.env`:
 
 ```dotenv

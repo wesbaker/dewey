@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/fonts/cormorant-garamond-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --paper: #f8f5ee;
@@ -6,7 +14,7 @@
   --muted: #595e53;
   --line: #cec8ba;
   --green: #294b3a;
-  --serif: Georgia, "Times New Roman", serif;
+  --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   font: 16px/1.5 system-ui, sans-serif;
   background: var(--paper);
   color: var(--ink);
@@ -26,7 +34,7 @@ nav, #account { display: flex; align-items: center; gap: 1rem; }
 nav a { font-size: 0.9rem; }
 #account { margin-left: auto; font-size: 0.85rem; }
 main { padding-block: clamp(2rem, 6vw, 5rem); }
-h1, h2 { margin: 0 0 1.1rem; font: normal 2.3rem/1.1 var(--serif); letter-spacing: -0.035em; }
+h1, h2 { margin: 0 0 1.1rem; font: 600 2.3rem/1.1 var(--serif); letter-spacing: -0.02em; }
 h1 { font-size: clamp(2.3rem, 5vw, 3.85rem); }
 p { margin: 0 0 1rem; }
 .welcome { max-width: 36rem; padding-block: 2rem; }
@@ -41,7 +49,7 @@ section { scroll-margin-top: 1rem; }
 .month { font-weight: 600; font-variant-numeric: tabular-nums; }
 .book-details { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .book-details > span { color: var(--muted); font-size: 0.88rem; }
-.book-details > .book-title { font: bold 1.14rem/1.35 var(--serif); }
+.book-details > .book-title { font: bold 1.25rem/1.25 var(--serif); }
 .empty { padding-block: 1rem; color: var(--muted); }
 .pick { background: var(--panel); border: 1px solid var(--line); border-radius: 0.75rem; padding: clamp(1rem, 3vw, 2rem); }
 .pick form, .selection, #pick-status { margin-top: 1.1rem; }
