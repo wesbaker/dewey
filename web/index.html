@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f5ee">
+  <title>Dewey · Book Club</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap header-inner">
+      <a class="wordmark" href="/">Dewey</a>
+      <nav id="navigation" aria-label="Book club" hidden>
+        <a href="#schedule">Schedule</a>
+        <a href="#pick">Your pick</a>
+        <a href="#history">Past picks</a>
+      </nav>
+      <form id="account" hidden>
+        <span id="member"></span>
+        <button class="quiet" type="submit">Sign out</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <noscript><p>Enable JavaScript to view your book club schedule and set a pick.</p></noscript>
+    <section id="welcome" class="welcome" hidden>
+      <h1>Book Club</h1>
+      <p>See what we’ve read, find out whose turn is next, and share your pick.</p>
+      <a class="button primary" href="/auth/discord">Sign in with Discord</a>
+      <p id="login-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <p id="status" role="status">Loading Dewey…</p>
+
+    <div id="club" hidden>
+      <div class="dashboard">
+        <section id="schedule" aria-labelledby="schedule-heading">
+          <h1 id="schedule-heading">Upcoming schedule</h1>
+          <ol id="upcoming" class="book-list"></ol>
+        </section>
+
+        <section id="pick" class="pick" aria-labelledby="pick-heading">
+          <h2 id="pick-heading">Your pick</h2>
+          <p id="no-slot" hidden>You don’t have a current or upcoming assignment.</p>
+          <div id="editor" hidden>
+            <label for="slot">Reading month</label>
+            <select id="slot"></select>
+
+            <form id="search">
+              <label for="title">Find a book on Goodreads</label>
+              <div class="input-row">
+                <input id="title" type="search" placeholder="Book title" minlength="2" maxlength="150" required>
+                <button type="submit">Search</button>
+              </div>
+            </form>
+            <ul id="results" class="results" aria-label="Goodreads search results" hidden></ul>
+
+            <form id="paste">
+              <label for="link">Or paste a Goodreads link</label>
+              <div class="input-row">
+                <input id="link" type="url" maxlength="2048" placeholder="https://www.goodreads.com/book/show/…" required>
+                <button type="submit">Preview</button>
+              </div>
+            </form>
+
+            <p id="pick-status" role="status" hidden></p>
+            <div id="selection" class="selection" hidden>
+              <div id="preview"></div>
+              <button id="save" class="primary" type="button">Save pick</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section id="history" aria-labelledby="history-heading">
+        <h2 id="history-heading">Past picks</h2>
+        <ol id="past" class="book-list"></ol>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

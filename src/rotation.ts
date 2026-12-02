@@ -38,6 +38,17 @@ export function currentYearMonth(): { year: number; month: number } {
   return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
+/** Return a member's editable slots, nearest first. */
+export function getUpcomingMemberSlots(
+  rotation: RotationSlot[],
+  memberId: string,
+  now = currentYearMonth()
+): RotationSlot[] {
+  return rotation.filter((slot) =>
+    slot.memberId === memberId && isActiveMonth(slot.month) && compareSlots(slot, now) >= 0
+  ).sort(compareSlots);
+}
+
 /** Get the next active year+month from now. */
 export function nextActiveFromNow(): { year: number; month: number } {
   const { year, month } = currentYearMonth();

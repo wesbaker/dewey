@@ -79,6 +79,12 @@ function createSchema(db: DatabaseSync): void {
       PRIMARY KEY (member_id, month)
     );
 
+    CREATE TABLE IF NOT EXISTS web_sessions (
+      token_hash TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS notifications (
       notification_key TEXT PRIMARY KEY,
       intended_month TEXT NOT NULL,
@@ -305,4 +311,16 @@ export function writeSchedule(schedule: Schedule): void {
   } finally {
     db.close();
   }
+}
+
+/** Update only this assignment, and reject saves for a slot reassigned during lookup. */
+export function updateBookPick(
+  slot: RotationSlot,
+  bookUrl: string,
+  bookTitle?: string
+): boolean {
+  return withDataStore((db) => db.prepare(
+    `UPDATE rotation SET book_url = ?, book_title = ?
+     WHERE year = ? AND month = ? AND member_id = ?`
+  ).run(bookUrl, bookTitle ?? null, slot.year, slot.month, slot.memberId).changes === 1);
 }

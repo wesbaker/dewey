@@ -1,6 +1,6 @@
 # Dewey
 
-A Discord bot for managing a book club rotation. Randomizes who picks the book each month, tracks book picks with Goodreads integration, and sends mid-month reminders.
+A Discord bot and web app for managing a book club rotation. Randomizes who picks the book each month, tracks book picks with Goodreads integration, and sends mid-month reminders.
 
 Repository agent guidance lives in `AGENTS.md`; `CLAUDE.md` is a compatibility
 pointer for tools that look for that filename.
@@ -13,6 +13,7 @@ pointer for tools that look for that filename.
 - **Book tracking** — members set their pick with a Goodreads URL, title is scraped automatically
 - **Durable mid-month reminders** — queues reminders in SQLite, delivers them to the configured channel on the 15th, catches up after downtime, retries transient failures, and alerts the admin after the third failed attempt
 - **Book source links** in `/next` — shows Goodreads plus Amazon, Audible, Libby, and Hoopla links for picked books
+- **Member website** for viewing past picks, seeing the schedule, and setting your pick with Goodreads search or a pasted link
 - **Slash commands** for managing the schedule
 
 ### Commands
@@ -45,9 +46,49 @@ Both respect the rolling model — you specify a month *and* a year.
 
 ### Book Picks
 
-When a member runs `/pick` with a Goodreads URL, the bot scrapes the book title from the page and stores both the URL and title. If Goodreads blocks the direct request, Dewey uses a text-rendering fallback to recover the title. The title appears as a clickable link in `/schedule`, `/next`, and `/history`, and enables the Amazon, Audible, Libby, and Hoopla source links. If both lookups fail, it falls back to showing just the URL.
+When a member runs `/pick` with a Goodreads URL, the bot scrapes the book title from the page and stores both the URL and title. The title appears as a clickable link in `/schedule`, `/next`, and `/history`. If Goodreads blocks the direct request, Dewey uses a text-rendering fallback to recover the title. The title also enables the Amazon, Audible, Libby, and Hoopla source links. If both lookups fail, Dewey shows the URL.
 
 Members can only set the pick for their own upcoming slot. Admins can specify a month and year to set it for any slot.
+
+## Web app
+
+The web app runs inside the Dewey bot process and uses the same SQLite schedule.
+Sign in with Discord using an account registered in Dewey with `/addmember`.
+Members can view the current and upcoming schedule and past books, then use
+**Your pick** to set or replace a book for any current or future month assigned
+to them. A Goodreads title search shows matching books with cover thumbnails
+when available. You can also paste a Goodreads book page URL and preview it
+before saving. If Goodreads metadata is unavailable, you can still save the
+link. Search uses Goodreads’ website autocomplete and may be unavailable if
+Goodreads changes that endpoint.
+
+To enable it on the Raspberry Pi, add these to the existing Dewey `.env`:
+
+```dotenv
+WEB_PUBLIC_URL=https://dewey.wesbaker.com
+DISCORD_CLIENT_SECRET=your_dewey_discord_oauth_client_secret
+WEB_PORT=30002
+```
+
+Use the **Client Secret** from the Dewey application’s **OAuth2** page in the
+Discord Developer Portal. Add this OAuth2 redirect to the same application:
+
+```text
+https://dewey.wesbaker.com/auth/discord/callback
+```
+
+The web listener binds to `127.0.0.1:30002`. The Raspberry Pi’s Cloudflare
+Tunnel serves `dewey.wesbaker.com` by forwarding to `http://127.0.0.1:30002`.
+After deployment, verify the listener with
+`curl -fsS http://127.0.0.1:30002/healthz` and the public route with
+`curl -fsS https://dewey.wesbaker.com/healthz`. Both should return `ok`.
+If you add the environment settings after deployment, run
+`pm2 restart dewey --update-env` from the Pi.
+
+For local development, use `WEB_PUBLIC_URL=http://127.0.0.1:30002`,
+register `http://127.0.0.1:30002/auth/discord/callback` with your development
+Discord application, and use that application’s credentials with `npm run dev`.
+Omit `WEB_PUBLIC_URL` to run in bot-only mode.
 
 ## Setup
 

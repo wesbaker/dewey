@@ -11,6 +11,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Command } from "./types.js";
 import { config } from "./config.js";
+import { startWebServer } from "./web/server.js";
 import { initializeDataStore } from "./data.js";
 import { initScheduler, runDueNotifications } from "./scheduler.js";
 
@@ -49,6 +50,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 client.once("clientReady", () => {
   console.log(`[dewey] Online as ${client.user?.tag}`);
   initScheduler(client);
+  startWebServer(config.applicationId);
   void runDueNotifications(client).catch((error) => {
     console.error("[scheduler] startup worker failed:", error);
   });

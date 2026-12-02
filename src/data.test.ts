@@ -102,6 +102,21 @@ describe("SQLite schedule store", () => {
     expect(secondStore.readSchedule()).toEqual(changedSchedule);
   });
 
+  it("updates a pick in place only while the slot belongs to its original picker", async () => {
+    const data = await loadDataStore(createDataDirectory());
+    const [slot] = data.readSchedule().rotation;
+    const url = "https://www.goodreads.com/book/show/123-new-book";
+
+    expect(data.updateBookPick({ ...slot, memberId: "222" }, url)).toBe(false);
+    expect(data.readSchedule()).toEqual(schedule);
+
+    expect(data.updateBookPick(slot, url)).toBe(true);
+    expect(data.readSchedule()).toEqual({
+      ...schedule,
+      rotation: [{ year: slot.year, month: slot.month, memberId: slot.memberId, pin: true, bookUrl: url }],
+    });
+  });
+
   it("retries JSON migration when an interrupted first start left an empty database", async () => {
     const dataDirectory = createDataDirectory();
     const interruptedDatabase = new DatabaseSync(join(dataDirectory, "dewey.sqlite"));
