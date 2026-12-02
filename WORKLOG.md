@@ -6,6 +6,7 @@
 - Added Goodreads title search with cover previews and a pasted-link fallback.
 - Made web and Discord picks update the same SQLite assignment and reject writes when its picker changes during lookup.
 - Documented Discord OAuth and Raspberry Pi deployment for `dewey.wesbaker.com`.
+- Switched the website’s wordmark, headings, and book titles to a self-hosted Cormorant Garamond webfont.
 
 ## 2026-10-06
 
