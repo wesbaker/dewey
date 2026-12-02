@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getGoodreadsBook,
+  goodreadsEditionId,
   goodreadsBookUrl,
   parseGoodreadsBookPage,
   parseGoodreadsSuggestions,
-  scrapeGoodreadsTitle,
 } from "./goodreads.js";
 
 const url = "https://www.goodreads.com/book/show/123-a-book";
@@ -14,6 +14,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Goodreads books", () => {
   it("normalizes edition URLs and drops tracking parameters", () => {
     expect(goodreadsBookUrl("http://goodreads.com/book/show/123-a-book/?ref=1#review")).toBe(url);
+    expect(goodreadsEditionId("http://goodreads.com/book/show/123.A_Book/?ref=1")).toBe("123");
+    expect(goodreadsEditionId("https://www.goodreads.com/book/show/123")).toBe("123");
   });
 
   it.each([
@@ -31,6 +33,10 @@ describe("Goodreads books", () => {
       '<meta content="https://m.media-amazon.com/book.jpg?a=1&amp;b=2" property="og:image">',
       url,
     )).toEqual({ url, title: "A Book & Another by J. Doe", cover });
+    expect(parseGoodreadsBookPage(
+      '<title>A Book | Goodreads</title><meta property="og:image" content="https://i.gr-assets.com/nophoto/book/123.png">',
+      url,
+    )?.cover).toBeUndefined();
   });
 
   it("keeps valid book suggestions and rejects off-site links", () => {
@@ -64,7 +70,7 @@ describe("Goodreads books", () => {
     }
     fetch.mockResolvedValueOnce(new Response("Title: A Book by J. Doe"));
     vi.stubGlobal("fetch", fetch);
-    expect(await scrapeGoodreadsTitle(url)).toBe("A Book by J. Doe");
+    expect(await getGoodreadsBook(url)).toEqual({ url, title: "A Book by J. Doe" });
     expect(fetch.mock.calls.map(([address]) => address)).toEqual([
       url, "https://r.jina.ai/http://www.goodreads.com/book/show/123-a-book",
     ]);

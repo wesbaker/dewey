@@ -53,7 +53,9 @@ async function readPick(req: IncomingMessage): Promise<{ url: string; year: numb
 
 export function bookClubView(schedule: Schedule, memberId: string, now = currentYearMonth()) {
   const members = new Map(schedule.members.map((member) => [member.discordId, member.name]));
-  const slots = schedule.rotation.filter((slot) => isActiveMonth(slot.month)).sort(compareSlots);
+  const slots = schedule.rotation.filter((slot) =>
+    isActiveMonth(slot.month) || (slot.month === 12 && compareSlots(slot, now) < 0)
+  ).sort(compareSlots);
   const editSlots = getUpcomingMemberSlots(slots, memberId, now);
   const rows = slots.map((slot) => ({
     year: slot.year,
@@ -61,6 +63,7 @@ export function bookClubView(schedule: Schedule, memberId: string, now = current
     picker: members.get(slot.memberId) ?? "Unknown member",
     bookUrl: slot.bookUrl && goodreadsBookUrl(slot.bookUrl),
     bookTitle: slot.bookTitle,
+    bookCoverUrl: slot.bookCoverUrl,
     hasPick: Boolean(slot.bookUrl || slot.bookTitle),
     canEdit: editSlots.includes(slot),
   }));
@@ -170,7 +173,7 @@ export function createWebServer(config: WebConfig) {
         .find((candidate) => compareSlots(candidate, pick) === 0);
       if (!slot) throw new RequestError(403, "You can only change your current or upcoming assignments.");
       const book = await getGoodreadsBook(pick.url);
-      if (compareSlots(slot, currentYearMonth()) < 0 || !updateBookPick(slot, pick.url, book?.title)) {
+      if (compareSlots(slot, currentYearMonth()) < 0 || !updateBookPick(slot, pick.url, book?.title, book?.cover)) {
         throw new RequestError(409, "That assignment changed. Refresh the schedule and try again.");
       }
       return sendJson(res, 200, bookClubView(readSchedule(), memberId));

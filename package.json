@@ -10,6 +10,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "preview:next": "tsx src/scripts/preview-next.ts",
+    "backfill:covers": "tsx src/scripts/backfill-covers.ts",
     "build": "tsc",
     "start:prod": "node dist/index.js",
     "test": "vitest run"

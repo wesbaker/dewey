@@ -60,3 +60,9 @@ jobs:
           else
             pm2 start ecosystem.config.cjs --only dewey --update-env
           fi
+
+      - name: Fill in missing book covers
+        working-directory: /home/wesbaker/dewey
+        timeout-minutes: 10
+        continue-on-error: true
+        run: node --env-file-if-exists=.env dist/scripts/backfill-covers.js

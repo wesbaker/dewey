@@ -8,6 +8,9 @@
 - Documented Discord OAuth and Raspberry Pi deployment for `dewey.wesbaker.com`.
 - Switched the website’s wordmark, headings, and book titles to a self-hosted Cormorant Garamond webfont.
 - Preloaded and cached the heading font, with a fallback for slow first loads that avoids a late font swap.
+- Added responsive cover thumbnails and a deployment step that looks up missing Goodreads cover URLs for older picks.
+- Included historical December picks in the web schedule’s past picks.
+- Added automatic dark mode that follows the device setting and themes the schedule, pick editor, sign-in page, and browser chrome.
 
 ## 2026-10-06
 

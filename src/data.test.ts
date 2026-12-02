@@ -117,6 +117,24 @@ describe("SQLite schedule store", () => {
     });
   });
 
+  it("matches backfilled artwork by edition and drops the old cover when a pick changes", async () => {
+    const data = await loadDataStore(createDataDirectory());
+    const cover = "https://i.gr-assets.com/cover.jpg";
+    const [slot] = data.readSchedule().rotation;
+    const historicalSlot = { ...slot, bookUrl: "https://goodreads.com/book/show/123.A_Book" };
+    data.writeSchedule({ ...schedule, rotation: [historicalSlot] });
+
+    expect(data.cacheMissingBookCover("123", cover)).toBe(true);
+    expect(data.cacheMissingBookCover("123", "https://i.gr-assets.com/older.jpg")).toBe(false);
+    expect(data.readSchedule().rotation).toEqual([{ ...historicalSlot, bookCoverUrl: cover }]);
+
+    const replacement = "https://www.goodreads.com/book/show/456-replacement";
+    expect(data.updateBookPick(historicalSlot, replacement, "Replacement")).toBe(true);
+    expect(data.readSchedule().rotation).toEqual([
+      { ...historicalSlot, bookUrl: replacement, bookTitle: "Replacement" },
+    ]);
+  });
+
   it("retries JSON migration when an interrupted first start left an empty database", async () => {
     const dataDirectory = createDataDirectory();
     const interruptedDatabase = new DatabaseSync(join(dataDirectory, "dewey.sqlite"));

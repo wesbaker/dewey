@@ -7,7 +7,7 @@ pointer for tools that look for that filename.
 
 ## Features
 
-- **Rolling schedule** across years (December is always off)
+- **Rolling schedule** across years with assignments and reminders from January through November. History can include a past December pick.
 - **Randomization** that fills empty slots without overwriting existing assignments
 - **Pin and assign** members to specific year+month slots
 - **Book tracking** — members set their pick with a Goodreads URL, title is scraped automatically
@@ -53,6 +53,7 @@ Members can only set the pick for their own upcoming slot. Admins can specify a 
 ## Web app
 
 The web app runs inside the Dewey bot process and uses the same SQLite schedule.
+Dewey automatically follows your device’s light or dark appearance.
 Sign in with Discord using an account registered in Dewey with `/addmember`.
 Members can view the current and upcoming schedule and past books, then use
 **Your pick** to set or replace a book for any current or future month assigned
@@ -61,6 +62,14 @@ when available. You can also paste a Goodreads book page URL and preview it
 before saving. If Goodreads metadata is unavailable, you can still save the
 link. Search uses Goodreads’ website autocomplete and may be unavailable if
 Goodreads changes that endpoint.
+
+The schedule and past picks show a small cover alongside each selected book.
+Dewey stores Goodreads cover URLs in SQLite and loads the artwork from its
+original host. Picks without available artwork display a placeholder.
+The deploy workflow looks up missing covers for existing Goodreads links.
+After a manual deployment or historical import, run `npm run backfill:covers`
+from the Dewey directory to do the same. The command can be rerun without
+changing any picks.
 
 Dewey serves Cormorant Garamond for its wordmark, headings, and book titles.
 The bundled Latin webfont uses the [SIL Open Font License](web/fonts/cormorant-garamond-OFL.txt).

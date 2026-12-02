@@ -4,7 +4,7 @@ import { MONTH_CHOICES, formatSlot } from "../types.js";
 import { readSchedule, updateBookPick } from "../data.js";
 import { currentYearMonth, getUpcomingMemberSlots } from "../rotation.js";
 import { config } from "../config.js";
-import { goodreadsBookUrl, scrapeGoodreadsTitle } from "../goodreads.js";
+import { getGoodreadsBook, goodreadsBookUrl } from "../goodreads.js";
 import { buildBookEmbed } from "../book-embed.js";
 
 export default {
@@ -87,13 +87,13 @@ export default {
       }
     }
 
-    const bookTitle = (await scrapeGoodreadsTitle(url)) ?? undefined;
-    if (!updateBookPick(targetSlot, url, bookTitle)) {
+    const book = await getGoodreadsBook(url);
+    if (!updateBookPick(targetSlot, url, book?.title, book?.cover)) {
       await interaction.editReply("That assignment changed while checking Goodreads. Please try again.");
       return;
     }
 
-    const slot = { ...targetSlot, bookUrl: url, bookTitle };
+    const slot = { ...targetSlot, bookUrl: url, bookTitle: book?.title };
     const member = schedule.members.find(
       (m) => m.discordId === slot.memberId
     );

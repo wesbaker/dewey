@@ -22,6 +22,10 @@ export function goodreadsBookUrl(input: string): string | undefined {
   }
 }
 
+export function goodreadsEditionId(input: string): string | undefined {
+  return goodreadsBookUrl(input)?.match(/\/book\/show\/(\d+)/)?.[1];
+}
+
 function decodeHtml(value: string): string {
   const entities: Record<string, string> = {
     amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
@@ -42,6 +46,7 @@ function coverUrl(value: unknown): string | undefined {
     const url = new URL(value);
     if (
       url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      !/\/nophoto\//i.test(url.pathname) &&
       (url.hostname === "m.media-amazon.com" || url.hostname.endsWith(".goodreads.com") || url.hostname.endsWith(".gr-assets.com"))
     ) return url.href;
   } catch {
@@ -108,10 +113,6 @@ export async function getGoodreadsBook(input: string): Promise<GoodreadsBook | u
   } catch {
     return;
   }
-}
-
-export async function scrapeGoodreadsTitle(url: string): Promise<string | null> {
-  return (await getGoodreadsBook(url))?.title ?? null;
 }
 
 export function parseGoodreadsSuggestions(payload: unknown): GoodreadsBook[] {
