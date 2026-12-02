@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { readSchedule, writeSchedule } from "../data.js";
 import { currentYearMonth, nextActiveYearMonth } from "../rotation.js";
-import type { Schedule } from "../types.js";
+import { formatSlot, MONTH_CHOICES, type Schedule } from "../types.js";
 import { bookClubView, createWebServer } from "./server.js";
 
 const baseUrl = new URL("https://dewey.example.com");
@@ -14,6 +14,7 @@ const server = createWebServer({
   baseUrl, port: 30002, clientSecret: "test-secret", applicationId: "123",
 });
 const bookUrl = "https://www.goodreads.com/book/show/123-a-book";
+const bookCoverUrl = "https://m.media-amazon.com/cover.jpg";
 
 function request(path: string, options?: { method?: string; cookie?: string; origin?: string; body?: unknown }) {
   return new Promise<{ status: number; headers: Map<string, string[]>; body: string }>((resolve) => {
@@ -83,12 +84,17 @@ it("sorts upcoming assignments and shows only past months with books", () => {
       { year: 2026, month: 9, memberId: "222", pin: false, bookUrl },
       { year: 2027, month: 1, memberId: "222", pin: false },
       { year: 2026, month: 10, memberId: "111", pin: false, bookTitle: "Old Book" },
+      { year: 2025, month: 12, memberId: "111", pin: false, bookTitle: "Holiday Pick" },
+      { year: 2026, month: 12, memberId: "111", pin: false, bookTitle: "Current December" },
+      { year: 2027, month: 12, memberId: "111", pin: false, bookTitle: "Future December" },
     ],
     exclusions: [],
   };
   const view = bookClubView(schedule, "111", { year: 2026, month: 12 });
   expect(view.upcoming.map((slot) => [slot.month, slot.canEdit])).toEqual([[1, false], [2, true]]);
-  expect(view.history.map((slot) => [slot.month, slot.canEdit])).toEqual([[10, false], [9, false]]);
+  expect(view.history.map((slot) => [slot.month, slot.canEdit])).toEqual([[10, false], [9, false], [12, false]]);
+  expect(formatSlot(2025, 12)).toBe("December 2025");
+  expect(MONTH_CHOICES.some((choice) => choice.value === "12")).toBe(false);
 });
 
 it("gates the schedule and writes only the signed-in member's assignment", async () => {
@@ -120,9 +126,11 @@ it("gates the schedule and writes only the signed-in member's assignment", async
     .mockResolvedValueOnce(Response.json({ access_token: "token" }))
     .mockResolvedValueOnce(Response.json({ id: "111" }))
     .mockResolvedValueOnce(Response.json([
-      { bookUrl, title: "A Book", imageUrl: "https://m.media-amazon.com/cover.jpg" },
+      { bookUrl, title: "A Book", imageUrl: bookCoverUrl },
     ]))
-    .mockResolvedValueOnce(new Response("<title>A Book by J. Doe | Goodreads</title>"));
+    .mockResolvedValueOnce(new Response(
+      `<title>A Book by J. Doe | Goodreads</title><meta property="og:image" content="${bookCoverUrl}">`
+    ));
   vi.stubGlobal("fetch", upstream);
   const invalid = await request("/auth/discord/callback?code=code&state=wrong", { cookie: stateCookie });
   expect(invalid.headers.get("location")).toEqual(["/?login=failed"]);
@@ -140,14 +148,18 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   expect(JSON.parse((await request("/api/club", { cookie })).body).name).toBe("Alice");
 
   const lookup = await request("/api/books/search?q=A+Book", { cookie });
-  expect(JSON.parse(lookup.body).books[0]).toMatchObject({ url: bookUrl, cover: "https://m.media-amazon.com/cover.jpg" });
+  expect(JSON.parse(lookup.body).books[0]).toMatchObject({ url: bookUrl, cover: bookCoverUrl });
 
   const save = { method: "POST", cookie, origin: baseUrl.origin };
   expect((await request("/api/pick", { ...save, origin: "https://elsewhere.example", body: { ...own, url: bookUrl } })).status).toBe(403);
   expect((await request("/api/pick", { ...save, body: { ...other, url: bookUrl } })).status).toBe(403);
-  expect((await request("/api/pick", { ...save, body: { ...own, url: bookUrl } })).status).toBe(200);
+  const picked = await request("/api/pick", { ...save, body: { ...own, url: bookUrl } });
+  expect(picked.status).toBe(200);
+  expect(JSON.parse(picked.body).upcoming).toContainEqual(expect.objectContaining({ bookUrl, bookCoverUrl }));
+  expect(JSON.parse((await request("/api/club", { cookie })).body).upcoming)
+    .toContainEqual(expect.objectContaining({ bookUrl, bookCoverUrl }));
   expect(readSchedule().rotation).toEqual([
-    { ...own, pin: true, memberId: "111", bookTitle: "A Book by J. Doe", bookUrl },
+    { ...own, pin: true, memberId: "111", bookTitle: "A Book by J. Doe", bookUrl, bookCoverUrl },
     { ...other, pin: false, memberId: "222" },
   ]);
 

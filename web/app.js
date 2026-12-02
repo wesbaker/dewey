@@ -58,7 +58,26 @@ function renderList(id, slots, emptyText) {
     const book = element(slot.bookUrl ? "a" : "span", title, slot.hasPick ? "book-title" : "pending");
     if (slot.bookUrl) book.href = slot.bookUrl;
     details.append(book, element("span", `${slot.hasPick ? "Picked by" : "Assigned to"} ${slot.picker}`));
-    item.append(when, details);
+    const pick = element("div", undefined, "book-pick");
+    if (slot.hasPick) {
+      const cover = element("span", undefined, "book-cover");
+      cover.setAttribute("aria-hidden", "true");
+      if (slot.bookCoverUrl) {
+        const image = element("img");
+        image.alt = "";
+        image.width = 36;
+        image.height = 54;
+        image.loading = "lazy";
+        image.decoding = "async";
+        image.referrerPolicy = "no-referrer";
+        image.addEventListener("error", () => image.remove(), { once: true });
+        image.src = slot.bookCoverUrl;
+        cover.append(image);
+      }
+      pick.append(cover);
+    }
+    pick.append(details);
+    item.append(when, pick);
     list.append(item);
   }
 }

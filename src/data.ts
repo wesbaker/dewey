@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { goodreadsEditionId } from "./goodreads.js";
 import type { Exclusion, Member, RotationSlot, Schedule } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +78,11 @@ function createSchema(db: DatabaseSync): void {
       month INTEGER NOT NULL,
       position INTEGER NOT NULL UNIQUE,
       PRIMARY KEY (member_id, month)
+    );
+
+    CREATE TABLE IF NOT EXISTS book_covers (
+      edition_id TEXT PRIMARY KEY,
+      cover_url TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS web_sessions (
@@ -278,20 +284,27 @@ export function readSchedule(): Schedule {
     const exclusions = db
       .prepare("SELECT member_id, month FROM exclusions ORDER BY position")
       .all() as unknown as ExclusionRow[];
+    const covers = new Map(db.prepare("SELECT edition_id, cover_url FROM book_covers").all()
+      .map((row) => [row.edition_id as string, row.cover_url as string]));
 
     return {
       members: members.map(
         (member): Member => ({ discordId: member.discord_id, name: member.name })
       ),
       rotation: rotation.map(
-        (slot): RotationSlot => ({
-          year: slot.year,
-          month: slot.month,
-          memberId: slot.member_id,
-          pin: slot.pin === 1,
-          ...(slot.book_url === null ? {} : { bookUrl: slot.book_url }),
-          ...(slot.book_title === null ? {} : { bookTitle: slot.book_title }),
-        })
+        (slot): RotationSlot => {
+          const editionId = slot.book_url ? goodreadsEditionId(slot.book_url) : undefined;
+          const bookCoverUrl = editionId && covers.get(editionId);
+          return {
+            year: slot.year,
+            month: slot.month,
+            memberId: slot.member_id,
+            pin: slot.pin === 1,
+            ...(slot.book_url === null ? {} : { bookUrl: slot.book_url }),
+            ...(slot.book_title === null ? {} : { bookTitle: slot.book_title }),
+            ...(bookCoverUrl ? { bookCoverUrl } : {}),
+          };
+        }
       ),
       exclusions: exclusions.map(
         (exclusion): Exclusion => ({ memberId: exclusion.member_id, month: exclusion.month })
@@ -317,10 +330,32 @@ export function writeSchedule(schedule: Schedule): void {
 export function updateBookPick(
   slot: RotationSlot,
   bookUrl: string,
-  bookTitle?: string
+  bookTitle?: string,
+  bookCoverUrl?: string
 ): boolean {
+  return withDataStoreTransaction((db) => {
+    const result = db.prepare(
+      `UPDATE rotation SET book_url = ?, book_title = ?
+       WHERE year = ? AND month = ? AND member_id = ?`
+    ).run(bookUrl, bookTitle ?? null, slot.year, slot.month, slot.memberId);
+    if (result.changes !== 1) return false;
+    const editionId = goodreadsEditionId(bookUrl);
+    if (editionId && bookCoverUrl) storeBookCover(db, editionId, bookCoverUrl);
+    return true;
+  });
+}
+
+function storeBookCover(db: DatabaseSync, editionId: string, coverUrl: string): void {
+  db.prepare(
+    `INSERT INTO book_covers (edition_id, cover_url) VALUES (?, ?)
+     ON CONFLICT(edition_id) DO UPDATE SET cover_url = excluded.cover_url`
+  ).run(editionId, coverUrl);
+}
+
+/** Fill missing metadata without overwriting a more recent pick lookup. */
+export function cacheMissingBookCover(editionId: string, coverUrl: string): boolean {
   return withDataStore((db) => db.prepare(
-    `UPDATE rotation SET book_url = ?, book_title = ?
-     WHERE year = ? AND month = ? AND member_id = ?`
-  ).run(bookUrl, bookTitle ?? null, slot.year, slot.month, slot.memberId).changes === 1);
+    `INSERT INTO book_covers (edition_id, cover_url) VALUES (?, ?)
+     ON CONFLICT(edition_id) DO NOTHING`
+  ).run(editionId, coverUrl).changes === 1);
 }

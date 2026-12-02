@@ -14,10 +14,32 @@
   --muted: #595e53;
   --line: #cec8ba;
   --green: #294b3a;
+  --control-border: #938e80;
+  --primary-ink: #fff;
+  --primary-hover: #1c382a;
+  --focus: #9a572e;
+  --error: #8b3027;
   --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   font: 16px/1.5 system-ui, sans-serif;
   background: var(--paper);
   color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #1c211c;
+    --panel: #262d25;
+    --ink: #efeadd;
+    --muted: #b8beb1;
+    --line: #465044;
+    --green: #a9c9ad;
+    --control-border: #788675;
+    --primary-ink: #18281d;
+    --primary-hover: #c0dbbf;
+    --focus: #e9ad77;
+    --error: #f2a99c;
+  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -25,7 +47,7 @@
 body { margin: 0; }
 a { color: var(--green); text-underline-offset: 0.2em; }
 a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid #9a572e; outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .wrap { width: min(100% - 3rem, 72rem); margin-inline: auto; }
 .masthead { border-top: 5px solid var(--green); border-bottom: 1px solid var(--line); }
 .header-inner { min-height: 5rem; display: flex; align-items: center; gap: 2rem; flex-wrap: wrap; }
@@ -47,6 +69,11 @@ section { scroll-margin-top: 1rem; }
 .book-list { border-top: 2px solid var(--green); }
 .book-row { display: grid; grid-template-columns: minmax(7rem, 0.42fr) minmax(0, 1fr); gap: 0.8rem; padding: 0.9rem 0; border-bottom: 1px solid var(--line); }
 .month { font-weight: 600; font-variant-numeric: tabular-nums; }
+.book-pick { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.book-cover { display: grid; place-items: center; flex: 0 0 36px; height: 54px; border-radius: 0.2rem; overflow: hidden; }
+.book-cover:not(:has(img)) { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.book-cover:not(:has(img))::before { content: ""; width: 0.8rem; height: 1.05rem; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 0.1rem; }
+.book-cover img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .book-details { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .book-details > span { color: var(--muted); font-size: 0.88rem; }
 .book-details > .book-title { font: bold 1.25rem/1.25 var(--serif); }
@@ -57,22 +84,22 @@ label { display: block; font-weight: 600; font-size: 0.88rem; margin-bottom: 0.3
 .input-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .input-row input { flex: 1 1 9rem; width: 100%; }
 select { width: 100%; }
-input, select, button, .button { border: 1px solid #938e80; border-radius: 0.35rem; min-height: 2.65rem; padding: 0.45rem 0.65rem; font: inherit; color: var(--ink); background: var(--paper); }
+input, select, button, .button { border: 1px solid var(--control-border); border-radius: 0.35rem; min-height: 2.65rem; padding: 0.45rem 0.65rem; font: inherit; color: var(--ink); background: var(--paper); }
 input, select { min-width: 0; }
 button, .button { cursor: pointer; font-weight: 600; }
 .button { display: inline-flex; align-items: center; text-decoration: none; }
 button:hover:not(:disabled) { border-color: var(--green); }
 button:disabled { opacity: 0.6; cursor: wait; }
 .quiet { background: transparent; }
-.primary { background: var(--green); border-color: var(--green); color: white; }
-.primary:hover:not(:disabled) { background: #1c382a; }
+.primary { background: var(--green); border-color: var(--green); color: var(--primary-ink); }
+.primary:hover:not(:disabled) { background: var(--primary-hover); }
 .results { margin-top: 0.6rem; display: grid; gap: 0.35rem; }
 .results button { display: block; width: 100%; text-align: left; }
 .book-preview { display: flex; align-items: center; gap: 0.75rem; }
 .book-preview img { object-fit: contain; flex: none; border-radius: 0.15rem; }
 .preview-link { display: block; margin-bottom: 0.8rem; }
 .selection { border-top: 1px solid var(--line); padding-top: 1rem; }
-.error { color: #8b3027 !important; }
+.error { color: var(--error) !important; }
 
 @media (max-width: 48rem) {
   .dashboard { grid-template-columns: 1fr; }

@@ -11,11 +11,12 @@ export interface Member {
 
 export interface RotationSlot {
   year: number;
-  month: number; // 1–11 (December is always skipped)
+  month: number; // 1–11 for assignments; 12 is supported for historical picks
   memberId: string;
   pin: boolean; // true = manually pinned, preserved across /randomize
   bookUrl?: string; // Goodreads URL for the picked book
   bookTitle?: string; // scraped from Goodreads
+  bookCoverUrl?: string; // cached URL, keyed by Goodreads edition
 }
 
 export interface Exclusion {
@@ -90,7 +91,7 @@ export function isActiveMonth(month: number): boolean {
 
 /** Format a slot's year+month for display, e.g. "March 2026". */
 export function formatSlot(year: number, month: number): string {
-  return `${MONTH_NAMES[month]} ${year}`;
+  return `${month === 12 ? "December" : MONTH_NAMES[month]} ${year}`;
 }
 
 /**
