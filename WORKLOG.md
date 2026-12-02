@@ -7,6 +7,10 @@
 - Made web and Discord picks update the same SQLite assignment and reject writes when its picker changes during lookup.
 - Documented Discord OAuth and Raspberry Pi deployment for `dewey.wesbaker.com`.
 
+## 2026-10-06
+
+- Corrected agent guidance and README persistence notes to identify SQLite as the live schedule source of truth and `schedule.json` as a legacy import/recovery backup.
+
 ## 2026-08-30
 
 - Added a Goodreads title-lookup fallback for `/pick` when Goodreads serves an empty WAF challenge, preserving book titles and source links for blocked pages.
