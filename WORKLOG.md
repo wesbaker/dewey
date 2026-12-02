@@ -11,6 +11,7 @@
 - Added responsive cover thumbnails and a deployment step that looks up missing Goodreads cover URLs for older picks.
 - Included historical December picks in the web schedule’s past picks.
 - Added automatic dark mode that follows the device setting and themes the schedule, pick editor, sign-in page, and browser chrome.
+- Verified the Goodreads artwork for eight editions missed on the Pi and added their cover URLs to the historical backfill.
 
 ## 2026-10-06
 
