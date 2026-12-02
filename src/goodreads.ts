@@ -1,75 +1,138 @@
-/**
- * Scrape the book title from a Goodreads URL.
- *
- * Fetches only enough of the response to find the <title> tag,
- * then extracts the book title from it. Goodreads titles are typically:
- *   "Book Title by Author Name | Goodreads"
- *
- * Returns the "Book Title by Author Name" portion, or null on failure.
- */
-export async function scrapeGoodreadsTitle(
-  url: string
-): Promise<string | null> {
+const GOODREADS = "https://www.goodreads.com";
+
+export interface GoodreadsBook {
+  url: string;
+  title: string;
+  author?: string;
+  cover?: string;
+}
+
+export function goodreadsBookUrl(input: string): string | undefined {
   try {
+    const url = new URL(input.trim());
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      !["www.goodreads.com", "goodreads.com"].includes(url.hostname) ||
+      url.username || url.password || url.port ||
+      !/^\/book\/show\/\d+(?:[.-][^/]+)?\/?$/.test(url.pathname)
+    ) return;
+    return new URL(url.pathname.replace(/\/$/, ""), GOODREADS).href;
+  } catch {
+    return;
+  }
+}
+
+function decodeHtml(value: string): string {
+  const entities: Record<string, string> = {
+    amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  };
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+    if (!entity.startsWith("#")) {
+      return Object.hasOwn(entities, entity) ? entities[entity] : match;
+    }
+    const hex = entity[1]?.toLowerCase() === "x";
+    const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  }).trim();
+}
+
+function coverUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      (url.hostname === "m.media-amazon.com" || url.hostname.endsWith(".goodreads.com") || url.hostname.endsWith(".gr-assets.com"))
+    ) return url.href;
+  } catch {
+    return;
+  }
+}
+
+export function parseGoodreadsBookPage(html: string, url: string): GoodreadsBook | undefined {
+  const pageTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const title = pageTitle && decodeHtml(pageTitle).match(/^(.+?)\s*\|\s*Goodreads$/s)?.[1].trim();
+  if (!title) return;
+  const imageTag = html.match(/<meta\s+[^>]*(?:property|name)=["']og:image["'][^>]*>/i)?.[0];
+  const image = imageTag?.match(/\bcontent=(?:"([^"]*)"|'([^']*)')/i);
+  const cover = image ? coverUrl(decodeHtml(image[1] ?? image[2])) : undefined;
+  return { url, title, cover };
+}
+
+async function fetchGoodreads(url: string): Promise<Response> {
+  // Goodreads can redirect a bare edition ID to a slug. Follow only validated
+  // Goodreads book URLs, including when the caller supplies an external link.
+  const signal = AbortSignal.timeout(10_000);
+  for (let attempt = 0; attempt < 4; attempt++) {
     const response = await fetch(url, {
-      headers: {
-        // Goodreads returns a lighter page with a simple user agent
-        "User-Agent": "Mozilla/5.0 (compatible; BookClubBot/1.0)",
-      },
-      signal: AbortSignal.timeout(10_000),
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; BookClubBot/1.0)" },
+      redirect: "manual", signal,
     });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel();
+    const location = response.headers.get("location");
+    const next = location && goodreadsBookUrl(new URL(location, url).href);
+    if (!next) break;
+    url = next;
+  }
+  throw new Error("Unexpected Goodreads redirect");
+}
 
-    if (!response.ok) {
-      console.warn(
-        `[goodreads] Failed to fetch ${url}: ${response.status} ${response.statusText}`
-      );
+export async function getGoodreadsBook(input: string): Promise<GoodreadsBook | undefined> {
+  const url = goodreadsBookUrl(input);
+  if (!url) return;
+  try {
+    const response = await fetchGoodreads(url);
+    if (response.ok) {
+      const book = parseGoodreadsBookPage(await response.text(), url);
+      if (book) return book;
     } else {
-      // Read the body as text — Goodreads pages are big but the <title>
-      // is in the first few KB of the document
-      const html = await response.text();
-
-      // Extract <title>...</title>
-      const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-      if (titleMatch) {
-        let title = titleMatch[1].trim();
-
-        // Clean up HTML entities
-        title = title
-          .replace(/&amp;/g, "&")
-          .replace(/&lt;/g, "<")
-          .replace(/&gt;/g, ">")
-          .replace(/&#39;/g, "'")
-          .replace(/&quot;/g, '"')
-          .replace(/&#x27;/g, "'")
-          .replace(/&#x2F;/g, "/");
-
-        // Strip the " | Goodreads" suffix
-        title = title.replace(/\s*\|\s*Goodreads\s*$/, "");
-        if (title) return title;
-      }
-
-      console.warn(`[goodreads] No <title> found in ${url}`);
+      await response.body?.cancel();
     }
-  } catch (err) {
-    console.warn(`[goodreads] Error scraping ${url}:`, err);
+  } catch {
+    // Keep the existing text reader fallback when Goodreads is unavailable.
   }
 
   try {
-    const readerUrl = `https://r.jina.ai/http://${url.replace(/^https?:\/\//, "")}`;
+    const readerUrl = `https://r.jina.ai/http://${url.slice("https://".length)}`;
     const response = await fetch(readerUrl, {
+      redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
-      console.warn(
-        `[goodreads] Reader fallback failed for ${url}: ${response.status} ${response.statusText}`
-      );
-      return null;
+      await response.body?.cancel();
+      return;
     }
-
-    const titleMatch = (await response.text()).match(/^Title:\s*(.+)$/m);
-    return titleMatch?.[1].trim() || null;
-  } catch (err) {
-    console.warn(`[goodreads] Reader fallback error for ${url}:`, err);
-    return null;
+    const title = (await response.text()).match(/^Title:[ \t]*(.+)$/m)?.[1].trim();
+    if (title) return { url, title };
+  } catch {
+    return;
   }
+}
+
+export async function scrapeGoodreadsTitle(url: string): Promise<string | null> {
+  return (await getGoodreadsBook(url))?.title ?? null;
+}
+
+export function parseGoodreadsSuggestions(payload: unknown): GoodreadsBook[] {
+  if (!Array.isArray(payload)) throw new Error("Unexpected Goodreads search response");
+  return payload.flatMap((entry) => {
+    if (!entry || typeof entry.bookUrl !== "string" || typeof entry.title !== "string") return [];
+    const url = goodreadsBookUrl(entry.bookUrl.startsWith("/") ? GOODREADS + entry.bookUrl : entry.bookUrl);
+    const title = decodeHtml(typeof entry.bookTitleBare === "string" ? entry.bookTitleBare : entry.title);
+    if (!url || !title) return [];
+    const author = typeof entry.author?.name === "string" ? decodeHtml(entry.author.name) : undefined;
+    return [{ url, title, author, cover: coverUrl(entry.imageUrl) }];
+  }).slice(0, 8);
+}
+
+export async function searchGoodreads(query: string): Promise<GoodreadsBook[]> {
+  const url = new URL("/book/auto_complete", GOODREADS);
+  url.search = new URLSearchParams({ format: "json", q: query }).toString();
+  const response = await fetchGoodreads(url.href);
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error("Goodreads search is unavailable");
+  }
+  return parseGoodreadsSuggestions(await response.json());
 }

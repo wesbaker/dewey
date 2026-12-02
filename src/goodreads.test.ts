@@ -1,41 +1,72 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { scrapeGoodreadsTitle } from "./goodreads.js";
+import {
+  getGoodreadsBook,
+  goodreadsBookUrl,
+  parseGoodreadsBookPage,
+  parseGoodreadsSuggestions,
+  scrapeGoodreadsTitle,
+} from "./goodreads.js";
 
-describe("scrapeGoodreadsTitle", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
+const url = "https://www.goodreads.com/book/show/123-a-book";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Goodreads books", () => {
+  it("normalizes edition URLs and drops tracking parameters", () => {
+    expect(goodreadsBookUrl("http://goodreads.com/book/show/123-a-book/?ref=1#review")).toBe(url);
   });
 
-  it("uses the reader fallback when Goodreads returns an empty WAF challenge", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("", { status: 202 }))
-      .mockResolvedValueOnce(
-        new Response(
-          "Title: A Trade of Blood (Ana and Din Mysteries, #3)\n\nURL Source: http://www.goodreads.com/book/show/102615935"
-        )
-      );
-    vi.stubGlobal("fetch", fetchMock);
+  it.each([
+    "https://goodreads.com.evil.test/book/show/123",
+    "https://www.goodreads.com@evil.test/book/show/123",
+    "https://www.goodreads.com:444/book/show/123",
+    "https://www.goodreads.com/search?q=123",
+    "file:///book/show/123",
+  ])("rejects %s", (input) => expect(goodreadsBookUrl(input)).toBeUndefined());
 
-    await expect(
-      scrapeGoodreadsTitle("https://www.goodreads.com/book/show/102615935")
-    ).resolves.toBe("A Trade of Blood (Ana and Din Mysteries, #3)");
+  it("extracts the displayed title and cover from an edition page", () => {
+    const cover = "https://m.media-amazon.com/book.jpg?a=1&b=2";
+    expect(parseGoodreadsBookPage(
+      '<title>A Book &#x26; Another by J. Doe | Goodreads</title>' +
+      '<meta content="https://m.media-amazon.com/book.jpg?a=1&amp;b=2" property="og:image">',
+      url,
+    )).toEqual({ url, title: "A Book & Another by J. Doe", cover });
+  });
 
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "https://www.goodreads.com/book/show/102615935",
-      "https://r.jina.ai/http://www.goodreads.com/book/show/102615935",
+  it("keeps valid book suggestions and rejects off-site links", () => {
+    const cover = "https://i.gr-assets.com/cover.jpg";
+    expect(parseGoodreadsSuggestions([
+      { bookUrl: "/book/show/123-a-book?ref=1", title: "A Book (Series 1)", bookTitleBare: "A Book", author: { name: "J. Doe" }, imageUrl: cover },
+      { bookUrl: "https://evil.test/book/show/123", title: "Fake" },
+      null,
+    ])).toEqual([{ url, title: "A Book", author: "J. Doe", cover }]);
+  });
+
+  it("follows an edition redirect within Goodreads but never off site", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 301, headers: { location: "/book/show/123-a-book" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://evil.test/" } }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await getGoodreadsBook("https://goodreads.com/book/show/123")).toBeUndefined();
+    expect(fetch.mock.calls.map(([address]) => address)).toEqual([
+      "https://www.goodreads.com/book/show/123",
+      url,
+      "https://r.jina.ai/http://www.goodreads.com/book/show/123",
     ]);
   });
 
-  it("uses the reader fallback when the Goodreads request fails", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Goodreads unavailable"))
-      .mockResolvedValueOnce(new Response("Title: A Trade of Blood"));
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(
-      scrapeGoodreadsTitle("https://www.goodreads.com/book/show/102615935")
-    ).resolves.toBe("A Trade of Blood");
+  it.each([202, "network failure"])("uses the reader fallback after %s", async (failure) => {
+    const fetch = vi.fn();
+    if (typeof failure === "number") {
+      fetch.mockResolvedValueOnce(new Response("", { status: failure }));
+    } else {
+      fetch.mockRejectedValueOnce(new Error(failure));
+    }
+    fetch.mockResolvedValueOnce(new Response("Title: A Book by J. Doe"));
+    vi.stubGlobal("fetch", fetch);
+    expect(await scrapeGoodreadsTitle(url)).toBe("A Book by J. Doe");
+    expect(fetch.mock.calls.map(([address]) => address)).toEqual([
+      url, "https://r.jina.ai/http://www.goodreads.com/book/show/123-a-book",
+    ]);
   });
 });

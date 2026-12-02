@@ -1,10 +1,10 @@
 import { SlashCommandBuilder } from "discord.js";
 import type { Command } from "../types.js";
 import { MONTH_CHOICES, formatSlot } from "../types.js";
-import { readSchedule, writeSchedule } from "../data.js";
-import { currentYearMonth } from "../rotation.js";
+import { readSchedule, updateBookPick } from "../data.js";
+import { currentYearMonth, getUpcomingMemberSlots } from "../rotation.js";
 import { config } from "../config.js";
-import { scrapeGoodreadsTitle } from "../goodreads.js";
+import { goodreadsBookUrl, scrapeGoodreadsTitle } from "../goodreads.js";
 import { buildBookEmbed } from "../book-embed.js";
 
 export default {
@@ -32,16 +32,15 @@ export default {
     ),
 
   async execute(interaction) {
-    const url = interaction.options.getString("url", true);
+    const url = goodreadsBookUrl(interaction.options.getString("url", true));
     const monthStr = interaction.options.getString("month");
     const yearOpt = interaction.options.getInteger("year");
     const userId = interaction.user.id;
     const isAdmin = userId === config.adminDiscordId;
 
-    // Validate URL looks like a Goodreads link
-    if (!url.includes("goodreads.com")) {
+    if (!url) {
       await interaction.reply({
-        content: "That doesn't look like a Goodreads URL.",
+        content: "Use a Goodreads book page URL.",
         ephemeral: true,
       });
       return;
@@ -53,7 +52,7 @@ export default {
     const schedule = readSchedule();
     const { year: nowYear, month: nowMonth } = currentYearMonth();
 
-    let targetSlot: number;
+    let targetSlot;
 
     if (monthStr && yearOpt) {
       // Explicit month+year — admin only
@@ -64,10 +63,10 @@ export default {
         return;
       }
       const month = parseInt(monthStr, 10);
-      targetSlot = schedule.rotation.findIndex(
+      targetSlot = schedule.rotation.find(
         (s) => s.year === yearOpt && s.month === month
       );
-      if (targetSlot === -1) {
+      if (!targetSlot) {
         await interaction.editReply(
           `No one is assigned to ${formatSlot(yearOpt, month)}.`
         );
@@ -79,13 +78,8 @@ export default {
       );
       return;
     } else {
-      // Find the caller's current or next future slot
-      targetSlot = schedule.rotation.findIndex(
-        (s) =>
-          s.memberId === userId &&
-          (s.year > nowYear || (s.year === nowYear && s.month >= nowMonth))
-      );
-      if (targetSlot === -1) {
+      [targetSlot] = getUpcomingMemberSlots(schedule.rotation, userId, { year: nowYear, month: nowMonth });
+      if (!targetSlot) {
         await interaction.editReply(
           "You don't have an upcoming slot in the rotation. Ask an admin to assign you one."
         );
@@ -93,16 +87,13 @@ export default {
       }
     }
 
-    // Scrape the book title from Goodreads
-    const bookTitle = await scrapeGoodreadsTitle(url);
-
-    schedule.rotation[targetSlot].bookUrl = url;
-    if (bookTitle) {
-      schedule.rotation[targetSlot].bookTitle = bookTitle;
+    const bookTitle = (await scrapeGoodreadsTitle(url)) ?? undefined;
+    if (!updateBookPick(targetSlot, url, bookTitle)) {
+      await interaction.editReply("That assignment changed while checking Goodreads. Please try again.");
+      return;
     }
-    writeSchedule(schedule);
 
-    const slot = schedule.rotation[targetSlot];
+    const slot = { ...targetSlot, bookUrl: url, bookTitle };
     const member = schedule.members.find(
       (m) => m.discordId === slot.memberId
     );

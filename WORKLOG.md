@@ -1,5 +1,12 @@
 # Worklog
 
+## 2026-12-02
+
+- Added a Discord-authenticated website for upcoming assignments, past picks, and setting a book for your current or future assignments.
+- Added Goodreads title search with cover previews and a pasted-link fallback.
+- Made web and Discord picks update the same SQLite assignment and reject writes when its picker changes during lookup.
+- Documented Discord OAuth and Raspberry Pi deployment for `dewey.wesbaker.com`.
+
 ## 2026-08-30
 
 - Added a Goodreads title-lookup fallback for `/pick` when Goodreads serves an empty WAF challenge, preserving book titles and source links for blocked pages.

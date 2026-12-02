@@ -1,0 +1,139 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, expect, it, vi } from "vitest";
+import { readSchedule, writeSchedule } from "../data.js";
+import { currentYearMonth, nextActiveYearMonth } from "../rotation.js";
+import type { Schedule } from "../types.js";
+import { bookClubView, createWebServer } from "./server.js";
+
+const baseUrl = new URL("https://dewey.example.com");
+const server = createWebServer({
+  baseUrl, port: 30002, clientSecret: "test-secret", applicationId: "123",
+});
+const bookUrl = "https://www.goodreads.com/book/show/123-a-book";
+
+function request(path: string, options?: { method?: string; cookie?: string; origin?: string; body?: unknown }) {
+  return new Promise<{ status: number; headers: Map<string, string[]>; body: string }>((resolve) => {
+    const req = Object.assign(Readable.from(options?.body ? [Buffer.from(JSON.stringify(options.body))] : []), {
+      url: path,
+      method: options?.method ?? "GET",
+      headers: {
+        cookie: options?.cookie,
+        origin: options?.origin,
+        "content-type": "application/json",
+      },
+    }) as unknown as IncomingMessage;
+    let status = 200;
+    const headers = new Map<string, string[]>();
+    const res = {
+      setHeader(name: string, value: string) {
+        headers.set(name.toLowerCase(), [value]);
+      },
+      appendHeader(name: string, value: string) {
+        const key = name.toLowerCase();
+        headers.set(key, [...headers.get(key) ?? [], value]);
+      },
+      writeHead(code: number, values: Record<string, string> = {}) {
+        status = code;
+        for (const [name, value] of Object.entries(values)) headers.set(name.toLowerCase(), [value]);
+        return this;
+      },
+      end(body?: string | Buffer) {
+        resolve({ status, headers, body: body?.toString() ?? "" });
+      },
+    } as unknown as ServerResponse;
+    server.emit("request", req, res);
+  });
+}
+
+const directory = mkdtempSync(join(tmpdir(), "dewey-web-"));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+it("sorts upcoming assignments and shows only past months with books", () => {
+  const schedule: Schedule = {
+    members: [{ discordId: "111", name: "Alice" }, { discordId: "222", name: "Bob" }],
+    rotation: [
+      { year: 2027, month: 2, memberId: "111", pin: false },
+      { year: 2026, month: 11, memberId: "111", pin: false },
+      { year: 2026, month: 9, memberId: "222", pin: false, bookUrl },
+      { year: 2027, month: 1, memberId: "222", pin: false },
+      { year: 2026, month: 10, memberId: "111", pin: false, bookTitle: "Old Book" },
+    ],
+    exclusions: [],
+  };
+  const view = bookClubView(schedule, "111", { year: 2026, month: 12 });
+  expect(view.upcoming.map((slot) => [slot.month, slot.canEdit])).toEqual([[1, false], [2, true]]);
+  expect(view.history.map((slot) => [slot.month, slot.canEdit])).toEqual([[10, false], [9, false]]);
+});
+
+it("gates the schedule and writes only the signed-in member's assignment", async () => {
+  vi.stubEnv("DEWEY_DATA_DIR", directory);
+  const now = currentYearMonth();
+  const other = nextActiveYearMonth(now.year, now.month);
+  const own = nextActiveYearMonth(other.year, other.month);
+  writeSchedule({
+    members: [{ discordId: "111", name: "Alice" }, { discordId: "222", name: "Bob" }],
+    rotation: [
+      { ...own, memberId: "111", pin: true },
+      { ...other, memberId: "222", pin: false },
+    ],
+    exclusions: [],
+  });
+
+  expect((await request("/")).body).toContain("Sign in with Discord");
+  expect((await request("/healthz")).body).toBe("ok");
+  expect((await request("/api/club")).status).toBe(401);
+
+  const login = await request("/auth/discord");
+  const authorize = new URL(login.headers.get("location")![0]);
+  const state = authorize.searchParams.get("state");
+  const stateCookie = login.headers.get("set-cookie")![0].split(";")[0];
+  expect(authorize.searchParams.get("redirect_uri")).toBe(baseUrl.origin + "/auth/discord/callback");
+  const upstream = vi.fn()
+    .mockResolvedValueOnce(Response.json({ access_token: "token" }))
+    .mockResolvedValueOnce(Response.json({ id: "999" }))
+    .mockResolvedValueOnce(Response.json({ access_token: "token" }))
+    .mockResolvedValueOnce(Response.json({ id: "111" }))
+    .mockResolvedValueOnce(Response.json([
+      { bookUrl, title: "A Book", imageUrl: "https://m.media-amazon.com/cover.jpg" },
+    ]))
+    .mockResolvedValueOnce(new Response("<title>A Book by J. Doe | Goodreads</title>"));
+  vi.stubGlobal("fetch", upstream);
+  const invalid = await request("/auth/discord/callback?code=code&state=wrong", { cookie: stateCookie });
+  expect(invalid.headers.get("location")).toEqual(["/?login=failed"]);
+  expect(upstream).not.toHaveBeenCalled();
+
+  const callback = `/auth/discord/callback?code=code&state=${state}`;
+  const nonmember = await request(callback, { cookie: stateCookie });
+  expect(nonmember.headers.get("location")).toEqual(["/?login=member"]);
+
+  const verified = await request(callback, { cookie: stateCookie });
+  const session = verified.headers.get("set-cookie")!.find((cookie) => cookie.startsWith("__Host-dewey_session="))!;
+  expect(session).toContain("HttpOnly; SameSite=Lax");
+  expect(session).toContain("Secure");
+  const cookie = session.split(";")[0];
+  expect(JSON.parse((await request("/api/club", { cookie })).body).name).toBe("Alice");
+
+  const lookup = await request("/api/books/search?q=A+Book", { cookie });
+  expect(JSON.parse(lookup.body).books[0]).toMatchObject({ url: bookUrl, cover: "https://m.media-amazon.com/cover.jpg" });
+
+  const save = { method: "POST", cookie, origin: baseUrl.origin };
+  expect((await request("/api/pick", { ...save, origin: "https://elsewhere.example", body: { ...own, url: bookUrl } })).status).toBe(403);
+  expect((await request("/api/pick", { ...save, body: { ...other, url: bookUrl } })).status).toBe(403);
+  expect((await request("/api/pick", { ...save, body: { ...own, url: bookUrl } })).status).toBe(200);
+  expect(readSchedule().rotation).toEqual([
+    { ...own, pin: true, memberId: "111", bookTitle: "A Book by J. Doe", bookUrl },
+    { ...other, pin: false, memberId: "222" },
+  ]);
+
+  expect((await request("/auth/logout", save)).status).toBe(204);
+  expect((await request("/api/club", { cookie })).status).toBe(401);
+});
