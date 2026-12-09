@@ -66,10 +66,10 @@ section { scroll-margin-top: 1rem; }
 #history { margin-top: 3.5rem; }
 .book-list, .results { list-style: none; padding: 0; margin: 0; }
 .book-list { border-top: 2px solid var(--green); }
-.book-row { display: grid; grid-template-columns: clamp(7.5rem, 13vw, 9.5rem) minmax(0, 1fr); gap: 1rem; padding: 1.1rem 0; border-bottom: 1px solid var(--line); }
+.book-row { display: grid; grid-template-columns: clamp(7.5rem, 13vw, 9.5rem) minmax(0, 1fr); gap: 1rem; padding: 1.1rem .65rem; border-bottom: 1px solid var(--line); }
 .book-row-content { display: grid; justify-items: start; gap: .65rem; min-width: 0; }
 .book-row-month { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
-.book-row-next { padding-inline: .65rem; background: color-mix(in srgb, var(--green) 7%, var(--paper)); box-shadow: inset 3px 0 var(--green); }
+.book-row-next { background: color-mix(in srgb, var(--green) 7%, var(--paper)); box-shadow: inset 3px 0 var(--green); }
 .book-row-next-label { color: var(--green); font-size: .78rem; font-weight: 650; }
 .month { font-weight: 600; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .book-pick { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }

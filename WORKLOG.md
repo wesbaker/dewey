@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- Aligned the schedule columns when Next up is highlighted and documented a live Discord test with a development server.
 - Kept Save pick visible before book selection and aligned both month-page action rows.
 - Made meeting planning expandable for a fresh month so pickers can save a book separately or plan both at once.
 - Hid the redundant Not scheduled status where the month page shows the planning form.

@@ -165,6 +165,26 @@ November pick and skips the month if it already has a meeting.
   enabling the real book club channel. Administrators can view Discord
   delivery failures on the affected meeting page.
 
+### Test Discord locally
+
+Use a development bot and a test Discord server so scheduled events and
+reminders stay in the test environment. Set both `MEETING_CHANNEL_ID` and
+`REMINDER_CHANNEL_ID` to the test channel. Set `WEB_PUBLIC_URL` to
+`http://127.0.0.1:30002`, register its OAuth callback as described above, and
+set the development application's `DISCORD_CLIENT_SECRET`. Keep the test
+credentials in an environment file outside this checkout.
+
+```sh
+DEWEY_DATA_DIR="$(mktemp -d)" DOTENV_CONFIG_PATH=/path/to/dewey-test.env npm run dev
+```
+
+Use `/addmember` for the test accounts and `/assign` to give a picker an
+upcoming month. In Dewey, save the book and a meeting draft, then open voting
+with two dates more than three days out. Cast a vote in Discord and use
+**Close early** in Dewey. Verify the winning date, the channel announcement,
+the scheduled event, and the Yes/No RSVP counts. Reschedule once to check that
+Dewey updates the event and asks members to RSVP again.
+
 ## Setup
 
 ### 1. Create a Discord Application
