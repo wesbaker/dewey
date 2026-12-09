@@ -367,7 +367,8 @@ export function updateBookPick(
   bookUrl: string,
   bookTitle?: string,
   bookCoverUrl?: string,
-  bookAuthor?: string
+  bookAuthor?: string,
+  onNewBook?: (db: DatabaseSync) => void,
 ): boolean {
   return withDataStoreTransaction((db) => {
     const previous = db.prepare("SELECT book_url, book_title FROM rotation WHERE year = ? AND month = ?")
@@ -395,6 +396,7 @@ export function updateBookPick(
         }
       }
     }
+    if (previous?.book_url !== bookUrl) onNewBook?.(db);
     return true;
   });
 }

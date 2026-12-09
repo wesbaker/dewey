@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { withDataStore, withDataStoreTransaction } from "../data.js";
-import { compareSlots, isActiveMonth } from "../types.js";
+import { compareSlots, isActiveMonth, type RotationSlot } from "../types.js";
 import {
   DEFAULT_ZONE, localTime, MeetingError, monthKey, object, parseMonth, parsePlan, planPolls,
   type Month, type Plan, type PollDefinition, type Restaurant,
@@ -37,6 +38,7 @@ export type Meeting = Month & {
   archivedPolls: Poll[];
   announcementId?: string;
   announcementStarted?: boolean;
+  pendingBookPick?: { key: string; memberId: string; url: string };
   deliveryGeneration?: number;
   eventId?: string;
   publicationSignature?: string;
@@ -85,6 +87,16 @@ export function persistMeeting(db: DatabaseSync, meeting: Meeting): void {
     INSERT INTO meetings (month, state) VALUES (?, ?)
     ON CONFLICT(month) DO UPDATE SET state = excluded.state
   `).run(monthKey(meeting), JSON.stringify({ ...meeting, responses: {} }));
+}
+
+export function queueBookPick(db: DatabaseSync, slot: RotationSlot, url: string): void {
+  const meeting = loadMeeting(db, slot) ?? emptyMeeting({ year: slot.year, month: slot.month });
+  if (meeting.pendingBookPick) {
+    db.prepare("UPDATE meeting_jobs SET finished = 1, last_error = NULL WHERE job_key = ?")
+      .run(meeting.pendingBookPick.key);
+  }
+  meeting.pendingBookPick = { key: monthKey(slot) + ":book-pick:" + randomUUID(), memberId: slot.memberId, url };
+  persistMeeting(db, meeting);
 }
 
 export function changeMeeting<T>(month: Month, change: (meeting: Meeting, db: DatabaseSync) => T): T | undefined {

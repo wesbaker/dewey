@@ -26,7 +26,7 @@ function bookLabel(book, linked = false) {
   return row;
 }
 
-export function monthBook(view, api) {
+export function monthBook(view, api, onSaved) {
   const section = element("section", undefined, "month-book");
   const heading = element("h2");
   const hint = element("p", "You can save your book now and plan the meeting later.", "month-book-hint");
@@ -182,6 +182,7 @@ export function monthBook(view, api) {
       canEdit = saved.canEdit;
       showCurrent();
       setEditing(false);
+      onSaved();
       say("Book pick saved.");
       if (canEdit) change.focus();
     });

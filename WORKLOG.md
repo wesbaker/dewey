@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- Announced changed web book picks in Discord, kept the planner open after saving a book, and posted restaurant polls before date polls.
 - Aligned the schedule columns when Next up is highlighted and documented a live Discord test with a development server.
 - Kept Save pick visible before book selection and aligned both month-page action rows.
 - Made meeting planning expandable for a fresh month so pickers can save a book separately or plan both at once.

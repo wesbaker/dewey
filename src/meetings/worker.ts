@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readSchedule, withDataStore, withDataStoreTransaction } from "../data.js";
-import { compareSlots, formatSlot, isActiveMonth, type Schedule } from "../types.js";
+import { compareSlots, formatSlot, isActiveMonth, type Member, type RotationSlot, type Schedule } from "../types.js";
 import { jobFailures, runJob } from "./jobs.js";
 import { localTime, monthKey, pollWinner, type Month } from "./planning.js";
 import {
@@ -14,6 +14,7 @@ export type PollResult = { counts?: number[]; final: boolean } | "missing";
 export type Announcement = "polls" | "meeting" | "change" | "cancel";
 
 export interface MeetingDiscord {
+  bookPick?(slot: RotationSlot, member: Member | undefined, key: string, attempt: number): Promise<void>;
   postPoll(meeting: Meeting, poll: Poll, key: string, attempt: number): Promise<PostResult>;
   findPoll?(key: string): Promise<PostResult | undefined>;
   deliveryMissing?(meeting: Meeting): Promise<boolean>;
@@ -22,6 +23,23 @@ export interface MeetingDiscord {
   announcement(meeting: Meeting, context: MeetingContext, kind: Announcement, key: string, attempt: number): Promise<string>;
   event(meeting: Meeting, context: MeetingContext, attempt: number): Promise<string | undefined>;
   notify(userId: string, text: string, key: string, attempt: number): Promise<void>;
+}
+
+async function announceBookPick(discord: MeetingDiscord, meeting: Meeting, now: Date): Promise<void> {
+  const pending = meeting.pendingBookPick;
+  if (!pending || !discord.bookPick) return;
+  await runJob(meeting, "Announce book pick", pending.key, now, async attempt => {
+    if (getMeeting(meeting)?.pendingBookPick?.key !== pending.key) return;
+    const schedule = readSchedule();
+    const slot = schedule.rotation.find(candidate => compareSlots(candidate, meeting) === 0);
+    if (slot?.memberId === pending.memberId && slot.bookUrl === pending.url) {
+      const member = schedule.members.find(candidate => candidate.discordId === slot.memberId);
+      await discord.bookPick!(slot, member, pending.key, attempt);
+    }
+    changeMeeting(meeting, current => {
+      if (current.pendingBookPick?.key === pending.key) current.pendingBookPick = undefined;
+    });
+  });
 }
 
 export function meetingContext(schedule: Schedule, meeting: Month): MeetingContext {
@@ -263,7 +281,15 @@ export async function runMeetingWorker(discord: MeetingDiscord, now = new Date()
   }
   for (const meeting of meetings) {
     const context = meetingContext(schedule, meeting);
-    await Promise.all([...meeting.polls, ...meeting.archivedPolls].map(poll => syncPoll(discord, meeting, poll, now)));
+    await announceBookPick(discord, meeting, now);
+    // Both ballots open during this worker pass. Wait for the first Discord
+    // post so a retry can't put the date poll ahead of the restaurant poll.
+    for (const poll of meeting.polls.filter(poll => poll.state === "posting")) {
+      await syncPoll(discord, meeting, poll, now);
+      if (!getMeeting(meeting)?.polls.find(current => current.id === poll.id)?.messageId) break;
+    }
+    const existingPolls = [...meeting.polls.filter(poll => poll.state !== "posting"), ...meeting.archivedPolls];
+    await Promise.all(existingPolls.map(poll => syncPoll(discord, meeting, poll, now)));
     const latest = changeMeeting(meeting, current => {
       restartSplitPolls(current, now);
       return current;

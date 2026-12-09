@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { cacheMissingBookCover, readSchedule, writeSchedule } from "../data.js";
 import { emptyMeeting } from "../meetings/store.js";
+import { runMeetingWorker, type MeetingDiscord } from "../meetings/worker.js";
 import { currentYearMonth, nextActiveYearMonth } from "../rotation.js";
 import { formatSlot, MONTH_CHOICES, type Schedule } from "../types.js";
 import { bookClubView, createWebServer } from "./server.js";
@@ -13,7 +14,7 @@ import { previewBooks, upcomingMeetingPlan } from "./preview-fixtures.js";
 
 const baseUrl = new URL("https://dewey.example.com");
 const server = createWebServer({
-  baseUrl, port: 30002, clientSecret: "test-secret", applicationId: "123",
+  baseUrl, port: 30002, clientSecret: "test-secret", applicationId: "123", meetingChannelId: "123",
   calendarToken: "test-token-for-dewey-calendar-export",
 });
 const bookUrl = "https://www.goodreads.com/book/show/123-a-book";
@@ -232,6 +233,15 @@ it("gates the schedule and writes only the signed-in member's assignment", async
     canPickBook: true, book: { title: "A Book by J. Doe", cover: bookCoverUrl },
     meeting: { confirmed: { restaurant: { name: "Sample Bistro" } } },
   });
+  const discord = {
+    bookPick: vi.fn<NonNullable<MeetingDiscord["bookPick"]>>(),
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(),
+    announcement: vi.fn(async () => "announcement"), event: vi.fn(async () => "event"), notify: vi.fn(),
+  };
+  await runMeetingWorker(discord);
+  await runMeetingWorker(discord);
+  expect(discord.bookPick).toHaveBeenCalledTimes(1);
+  expect(discord.bookPick.mock.calls[0]?.[0]).toMatchObject({ bookUrl, bookTitle: "A Book by J. Doe" });
   expect(JSON.parse((await request("/api/club", { cookie })).body).upcoming)
     .toContainEqual(expect.objectContaining({ bookUrl, bookCoverUrl }));
   expect(readSchedule().rotation).toEqual([

@@ -183,6 +183,49 @@ it("posts native polls and maps Discord's returned answer IDs and finalized coun
   expect(await discord.readPoll("456", [8, 21])).toEqual({ counts: [0, 6], final: true });
 });
 
+it("does not post the date poll before the restaurant poll has been delivered", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn<(typeof fakePost)>()
+      .mockRejectedValueOnce(new Error("Restaurant poll delayed"))
+      .mockImplementation(fakePost),
+    readPoll: vi.fn().mockResolvedValue({ final: false }), endPoll: vi.fn(),
+    announcement: vi.fn(), event: vi.fn(), notify: vi.fn(),
+  };
+  async function fakePost(_meeting: unknown, poll: { kind: string }) {
+    return { messageId: poll.kind, answerIds: [11, 32], closesAt: "2026-12-11T20:01:00Z" };
+  }
+  saveMeeting(month, picker, 0, "publish", {
+    restaurants: [restaurant, { name: "Second Diner" }], times: [when, later],
+  }, now);
+  await runMeetingWorker(discord, now);
+  expect(discord.postPoll.mock.calls.map(([, poll]) => poll.kind)).toEqual(["restaurant"]);
+  await runMeetingWorker(discord, new Date(now.getTime() + 60_000));
+  expect(discord.postPoll.mock.calls.map(([, poll]) => poll.kind)).toEqual(["restaurant", "restaurant", "time"]);
+});
+
+it.each([[1, 1], [0, 0]])("DMs the picker for a tally of %s and %s, then announces their decision", async (a, b) => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn(async () => ({ messageId: "poll", answerIds: [1, 2], closesAt: "2026-12-11T20:00:00Z" })),
+    readPoll: vi.fn().mockResolvedValue({ counts: [a, b], final: true }),
+    endPoll: vi.fn(), event: vi.fn(async () => "event"), notify: vi.fn(),
+    announcement: vi.fn(async (_meeting, _context, _kind: string) => "announcement"),
+  };
+  saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
+  await runMeetingWorker(discord, now);
+  const closed = new Date("2026-12-11T20:00:01Z");
+  await runMeetingWorker(discord, closed);
+  const saved = getMeeting(month)!;
+  expect(saved.confirmed).toBeUndefined();
+  expect(discord.notify).toHaveBeenCalledWith("111", expect.stringContaining("needs your decision"), expect.any(String), 1);
+  expect(discord.announcement.mock.calls.map(call => call[2])).toEqual(["polls"]);
+  updateMeeting(month, picker, saved.revision, { action: "resolve", pollId: saved.polls[0].id, selected: 0 }, closed);
+  await runMeetingWorker(discord, closed);
+  expect(discord.announcement.mock.calls.map(call => call[2])).toEqual(["polls", "meeting"]);
+  expect(discord.event).toHaveBeenCalledTimes(1);
+});
+
 it("searches Places without saving result text and limits the persistent upstream request budget", async () => {
   const { searchRestaurants } = await import("./restaurants.js");
   const fetcher = vi.fn(async (_url: string | URL | Request, _request?: RequestInit) => Response.json({

@@ -59,8 +59,11 @@ Sign in with Discord using an account registered in Dewey with `/addmember`.
 Members can view the schedule and past books. Open a month from its schedule
 row to pick a book and plan its meeting. For a current or upcoming month
 assigned to you, **Change book** reopens the picker after a book has been saved.
-A fresh month keeps **Plan the meeting** collapsed so you can save the book by
-itself or open the planner immediately. Saved meeting drafts open automatically.
+A fresh month keeps **Plan the meeting** collapsed. You can open it immediately
+or save the book first. Saving a book opens the planner and leaves it visible
+on future visits. Saved meeting drafts also open automatically. With Discord
+meetings enabled, a new web pick is announced in the configured meeting
+channel with the same book embed as `/pick`.
 A Goodreads title search shows matching books with cover thumbnails
 when available. You can also paste a Goodreads book page URL and preview it
 before saving. If Goodreads metadata is unavailable, you can still save the
@@ -118,8 +121,10 @@ Discord polls for multiple options. Past restaurants filter as you type, and
 all date options use the same meeting time.
 Meetings default to two hours and polls to three days with multiple votes allowed.
 Use **Advanced options** to change those settings or select seven days.
-Paired polls close on their Discord timers. Dewey syncs finalized tallies and
-asks the picker to decide ties and empty polls.
+When both polls are needed, Dewey posts the restaurant poll first and the date
+poll second. Each closes on its Discord timer. Dewey syncs finalized tallies,
+sends the picker a Discord DM for ties and empty polls, and announces the
+confirmed meeting in the channel once both choices are settled.
 
 Once confirmed, Dewey announces the meeting and creates a Discord event.
 Members use **Yes** or **No** on the announcement to RSVP. The picker uses

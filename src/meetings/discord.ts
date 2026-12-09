@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { escapeMarkdown } from "discord.js";
+import { buildBookEmbed } from "../book-embed.js";
 import { formatSlot } from "../types.js";
 import { directions, monthKey } from "./planning.js";
 import type { Meeting } from "./store.js";
@@ -116,6 +117,13 @@ export function discordMeetings(rest: DiscordRest, config: DiscordMeetingConfig)
   }
 
   return {
+    async bookPick(slot, member, key, attempt) {
+      const month = formatSlot(slot.year, slot.month);
+      const embed = buildBookEmbed({ slot, member, label: month, embedTitle: "📚 Book Picked: " + month });
+      if (slot.bookCoverUrl) embed.setThumbnail(slot.bookCoverUrl);
+      await send(config.channel, key, attempt, { embeds: [embed.toJSON()] });
+    },
+
     async findPoll(key) {
       const message = await findMessage(config.channel, key);
       if (message) return pollResult(message);

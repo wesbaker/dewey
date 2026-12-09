@@ -262,11 +262,11 @@ function dateField(row, time, clock) {
   };
 }
 
-function editor(parent, view, api, save, showHeading = true) {
+function editor(parent, view, api, save) {
   const plan = view.meeting.plan ?? {};
   const form = el("form", undefined, "meeting-form");
   const title = view.historicalOnly ? "Historical meeting" : "Plan the meeting";
-  if (showHeading) form.append(el("h2", title));
+  form.append(el("h2", title));
   form.setAttribute("aria-label", title);
   const publish = button("Confirm meeting", null, "submit");
   publish.value = view.historicalOnly ? "backfill" : "publish";
@@ -393,7 +393,13 @@ function renderPoll(parent, poll, view, save) {
   parent.append(block);
 }
 
-export function meetingPage(container, view, api, bookSection = monthBook(view, api)) {
+function openMeetingPlanner(container) {
+  const disclosure = container.querySelector(".meeting-disclosure");
+  const form = disclosure?.querySelector("form");
+  if (form) disclosure.replaceWith(form);
+}
+
+export function meetingPage(container, view, api, bookSection = monthBook(view, api, () => openMeetingPlanner(container))) {
   const heading = el("h1", new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" })
     .format(new Date(view.year, view.month - 1, 1)));
   heading.id = "meeting-title";
@@ -457,10 +463,10 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
     container.append(history);
   }
   if (view.canManage) {
-    if (view.status === "Not scheduled" && !view.historicalOnly && !view.meeting.plan) {
+    if (!view.book && view.status === "Not scheduled" && !view.historicalOnly && !view.meeting.plan) {
       const planning = el("details", undefined, "meeting-disclosure");
       planning.append(el("summary", "Plan the meeting"));
-      editor(planning, view, api, save, false);
+      editor(planning, view, api, save);
       container.append(planning);
     } else {
       editor(container, view, api, save);

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { calendar } from "../meetings/calendar.js";
 import { MeetingError, monthKey, object, parseMonth, parsePlan, planPolls } from "../meetings/planning.js";
 import { searchRestaurants } from "../meetings/restaurants.js";
-import { listMeetings, saveMeeting, updateMeeting, type Meeting } from "../meetings/store.js";
+import { listMeetings, queueBookPick, saveMeeting, updateMeeting, type Meeting } from "../meetings/store.js";
 import { meetingContext } from "../meetings/worker.js";
 import { meetingSummary, meetingView } from "./meetings.js";
 import { readFileSync } from "node:fs";
@@ -257,7 +257,10 @@ export function createWebServer(config: WebConfig) {
         .find((candidate) => compareSlots(candidate, pick) === 0);
       if (!slot) throw new RequestError(403, "You can only change your current or upcoming assignments.");
       const book = await getGoodreadsBook(pick.url);
-      if (compareSlots(slot, currentYearMonth()) < 0 || !updateBookPick(slot, pick.url, book?.title, book?.cover, book?.author)) {
+      if (compareSlots(slot, currentYearMonth()) < 0 || !updateBookPick(
+        slot, pick.url, book?.title, book?.cover, book?.author,
+        config.meetingChannelId ? db => queueBookPick(db, slot, pick.url) : undefined,
+      )) {
         throw new RequestError(409, "That assignment changed. Refresh the schedule and try again.");
       }
       return clubResponse(readSchedule());
