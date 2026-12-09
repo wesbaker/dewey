@@ -2,6 +2,7 @@
 
 ## 2026-12-08
 
+- Simplified the planner to separate restaurant and date lists, inline past-restaurant autocomplete, and advanced voting and duration settings. Removed the standalone historical form from the schedule.
 - Deferred reservation tracking and kept the affirmative RSVP count available to the picker.
 - Prepared a single historical import for Alan's November pick, which met December 3 at 6:00 PM at Harry's Alehouse in Fredericksburg.
 - Implemented meeting planning, native Discord voting and events, editable RSVP responses, reservation tracking, picker reminders, and a revocable calendar feed.

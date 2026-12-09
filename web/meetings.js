@@ -55,174 +55,295 @@ function inlineLinks(container, entries) {
   if (links.childElementCount) container.append(links);
 }
 
-function options(parent, heading, list, blank, render) {
-  const group = el("fieldset");
-  group.append(el("legend", heading));
-  const entries = el("div", undefined, "meeting-options");
-  const append = button("Add option", () => add(blank));
-  function add(value) {
-    const row = el("div", undefined, "meeting-option");
-    row._meetingValue = render(row, value);
-    row.append(button("Remove option", () => {
-      row.remove();
-      append.disabled = false;
-      if (!entries.childElementCount) add(blank);
-    }));
-    entries.append(row);
-    append.disabled = entries.childElementCount === 10;
+let nextSuggestionId = 0;
+
+function optionList(parent, { heading, addLabel, removeLabel, initial, render, changed }) {
+  const group = el("section", undefined, "planner-list");
+  const title = el("h3", heading, "planner-list-title");
+  const entries = el("div", undefined, "planner-options");
+  const items = [];
+  const append = button("+ " + addLabel, () => add({}, true));
+  append.className = "planner-add";
+
+  function update() {
+    append.hidden = items.length >= 10;
+    items.forEach((item, index) => {
+      item.editor.label(index + 1);
+      item.remove.hidden = items.length === 1;
+      item.remove.setAttribute("aria-label", removeLabel + " " + (index + 1));
+    });
+    changed();
   }
-  group.append(entries, append);
+
+  function add(value, focus = false) {
+    const row = el("div", undefined, "planner-option");
+    const editor = render(row, value);
+    const item = { row, editor, remove: button("×", () => {
+      const index = items.indexOf(item);
+      items.splice(index, 1);
+      row.remove();
+      update();
+      (items[index] ?? items[index - 1]).editor.control.focus();
+    }) };
+    item.remove.className = "planner-remove";
+    items.push(item);
+    row.append(item.remove);
+    entries.append(row);
+    update();
+    if (focus) editor.control.focus();
+  }
+
+  group.append(title, entries, append);
   parent.append(group);
-  (list.length ? list : [blank]).forEach(add);
-  return () => Array.from(entries.children, row => row._meetingValue());
+  (initial.length ? initial : [{}]).forEach(value => add(value));
+  return () => items.map(item => item.editor.value());
 }
 
 function restaurantFields(row, restaurant, view, api) {
-  const name = input(row, "Restaurant name", "text", restaurant.name);
+  const field = el("div", undefined, "planner-restaurant");
+  const name = el("input");
+  name.type = "text";
+  name.value = restaurant.name ?? "";
+  name.placeholder = "Search or add a restaurant";
+  name.autocomplete = "off";
   name.maxLength = 100;
-  const address = input(row, "Street address (optional)", "text", restaurant.address);
-  address.maxLength = 180;
-  const maps = input(row, "Apple Maps or Google Maps link (optional)", "url", restaurant.mapUrl);
-  maps.maxLength = 500;
-  let placeId = restaurant.placeId;
+  name.setAttribute("role", "combobox");
+  name.setAttribute("aria-autocomplete", "list");
+  name.setAttribute("aria-expanded", "false");
+
+  const popup = el("div", undefined, "restaurant-suggestions");
+  const list = el("ul");
+  list.id = "restaurant-suggestions-" + ++nextSuggestionId;
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "Restaurant suggestions");
+  name.setAttribute("aria-controls", list.id);
+  const credits = el("div", undefined, "restaurant-attribution");
+  popup.append(list, credits);
+  popup.hidden = true;
+  popup.addEventListener("pointerdown", event => event.preventDefault());
+  field.append(name, popup);
+  row.append(field);
+
+  let selected = restaurant;
+  let results = [];
+  let active = -1;
   let timer;
-  let requestNumber = 0;
-  let matched;
-  const results = el("div", undefined, "place-results");
-  if (view.restaurants.length) {
-    const reuse = dropdown(row, "Use a previous restaurant", [["", "Choose a restaurant"],
-      ...view.restaurants.map((item, index) => [index, [item.name, item.address].filter(Boolean).join(" · ")])]);
-    reuse.addEventListener("change", () => {
-      if (reuse.value === "") return;
-      const item = view.restaurants[Number(reuse.value)];
-      name.value = item.name;
-      address.value = item.address || "";
-      maps.value = item.mapUrl || "";
-      placeId = item.placeId;
-      matched = name.value;
-      requestNumber++;
-      results.replaceChildren();
-    });
-  }
-  row.append(results);
-  name.addEventListener("input", () => {
-    placeId = undefined;
+  let generation = 0;
+  const normalized = text => text.trim().toLocaleLowerCase();
+
+  function close() {
     clearTimeout(timer);
-    results.replaceChildren();
-    const query = name.value.trim();
-    const request = ++requestNumber;
-    if (!view.lookup || query.length < 3 || query === matched) return;
+    generation++;
+    popup.hidden = true;
+    name.setAttribute("aria-expanded", "false");
+    name.removeAttribute("aria-activedescendant");
+    active = -1;
+  }
+  function choose(option) {
+    selected = option.value;
+    name.value = selected.name;
+    close();
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function show(options, google) {
+    results = options;
+    active = -1;
+    name.removeAttribute("aria-activedescendant");
+    list.replaceChildren(...options.map((option, i) => {
+      const item = el("li");
+      item.id = list.id + "-" + i;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", "false");
+      item.append(el("span", option.value.name), el("small", option.subtitle));
+      item.addEventListener("click", () => choose(option));
+      return item;
+    }));
+    credits.replaceChildren();
+    if (google.length) {
+      const attribution = el("span", "Google Maps", "google-maps-attribution");
+      attribution.translate = false;
+      credits.append(attribution);
+      const attributions = new Map(google.flatMap(place => place.attributions).map(item => [item.label, item.url]));
+      for (const [label, url] of attributions) credits.append(url ? link(label, url) : el("span", label));
+    }
+    popup.hidden = !options.length;
+    name.setAttribute("aria-expanded", String(!popup.hidden));
+  }
+  function suggest() {
+    clearTimeout(timer);
+    const request = ++generation;
+    const query = normalized(name.value);
+    const past = view.restaurants.filter(item => normalized(item.name).includes(query))
+      .sort((a, b) => Number(normalized(b.name).startsWith(query)) - Number(normalized(a.name).startsWith(query)));
+    const local = past.slice(0, 5).map(value => ({ value, subtitle: value.address || "Past meeting" }));
+    show(local, []);
+    if (selected.name !== name.value) selected = {};
+    if (!view.lookup || query.length < 3 || past.some(item => normalized(item.name) === query)) return;
     timer = setTimeout(async () => {
       try {
-        const data = await api("/api" + meetingPath(view) + "/restaurants?q=" + encodeURIComponent(query));
-        if (request !== requestNumber || !row.isConnected) return;
-        const show = (candidate) => {
-          const detail = el("p", [candidate.name, candidate.address].filter(Boolean).join(" · "));
-          results.prepend(detail);
-          placeId = candidate.id;
-          matched = query;
-        };
-        for (const candidate of data.candidates) {
-          const choice = button([candidate.name, candidate.address].filter(Boolean).join(" · "), () => {
-            results.querySelector("p")?.remove();
-            show(candidate);
-          });
-          results.append(choice);
-          for (const attribution of candidate.attributions) {
-            results.append(attribution.url ? link(attribution.label, attribution.url) : el("span", attribution.label));
-          }
+        const response = await api("/api" + meetingPath(view) + "/restaurants?q=" + encodeURIComponent(name.value.trim()));
+        if (request !== generation || document.activeElement !== name || !row.isConnected) return;
+        const places = response.candidates.filter(candidate =>
+          !past.some(item => item.placeId && item.placeId === candidate.id));
+        const options = places.map(place => ({ value: { name: place.name, placeId: place.id }, subtitle: place.address }));
+        if (response.strong && !selected.name && normalized(response.strong.name) === query) {
+          selected = { name: name.value, placeId: response.strong.id };
         }
-        if (data.strong) show(data.strong);
-        if (data.candidates.length) {
-          const attribution = el("span", "Google Maps", "google-maps-attribution");
-          attribution.translate = false;
-          results.append(attribution,
-            el("small", "Search addresses are for reference. Enter an address from the restaurant to save and share it."),
-            link("Terms and privacy", "/terms"));
-        }
-      } catch (error) {
-        if (request === requestNumber) results.textContent = error.message;
+        show([...local, ...options], places);
+      } catch {
+        // A saved venue or a typed name can be used independently of lookup.
       }
-    }, 450);
+    }, 400);
+  }
+
+  name.addEventListener("focus", suggest);
+  name.addEventListener("input", suggest);
+  name.addEventListener("blur", close);
+  name.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !popup.hidden) {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (!results.length || popup.hidden) return;
+    if (event.key === "Enter" && active >= 0) {
+      event.preventDefault();
+      choose(results[active]);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      active = active < 0 ? (event.key === "ArrowDown" ? 0 : results.length - 1)
+        : (active + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+      [...list.children].forEach((item, index) => item.setAttribute("aria-selected", String(index === active)));
+      name.setAttribute("aria-activedescendant", list.children[active].id);
+      list.children[active].scrollIntoView({ block: "nearest" });
+    }
   });
-  return () => ({ name: name.value, address: address.value, mapUrl: maps.value, placeId });
+  return {
+    control: name,
+    label: index => name.setAttribute("aria-label", "Restaurant " + index),
+    value: () => {
+      const text = name.value.trim();
+      const exactPast = view.restaurants.filter(item => normalized(item.name) === normalized(text));
+      const match = normalized(selected.name ?? "") === normalized(text) ? selected
+        : exactPast.length === 1 ? exactPast[0] : undefined;
+      return { ...match, name: text };
+    },
+  };
 }
 
 function timeFields(row, time, view) {
-  const value = input(row, "Date and local time", "datetime-local", time.local);
-  const suggested = view.id + "-01T" + view.defaultTime;
-  value.addEventListener("focus", () => { if (!value.value) value.value = suggested; });
-  const fold = dropdown(row, "When clocks repeat an hour", [
-    ["", "Choose only if required"], ["earlier", "Earlier occurrence"], ["later", "Later occurrence"],
-  ], time.fold || "");
-  return () => ({ local: value.value, fold: fold.value });
+  const controls = el("div", undefined, "planner-date-time");
+  const date = el("input");
+  date.type = "date";
+  const clock = el("input");
+  clock.type = "time";
+  const [day, hours] = time.local?.split("T") ?? [];
+  date.value = day ?? "";
+  clock.value = hours ?? view.defaultTime;
+  controls.append(date, clock);
+  row.append(controls);
+  return {
+    control: date,
+    label: index => {
+      date.setAttribute("aria-label", "Date " + index);
+      clock.setAttribute("aria-label", "Time " + index);
+    },
+    value: () => ({ local: date.value && clock.value ? date.value + "T" + clock.value : "",
+      fold: date.value === day && clock.value === hours ? time.fold ?? "earlier" : "earlier" }),
+  };
 }
 
 function editor(parent, view, api, save) {
   const plan = view.meeting.plan ?? {};
   const form = el("form", undefined, "meeting-form");
-  form.append(el("h2", "Plan the meeting"));
-  const mode = dropdown(form, "Poll options", [
-    ["separate", "Restaurant and time separately"], ["combined", "Restaurant and time combinations"],
-  ], plan.combinations?.length ? "combined" : "separate");
-  const separate = el("div");
-  const combined = el("div");
-  const restaurants = options(separate, "Restaurants", plan.restaurants ?? [], {},
-    (row, item) => restaurantFields(row, item, view, api));
-  const times = options(separate, "Date and time options", plan.times ?? [], {},
-    (row, item) => timeFields(row, item, view));
-  const pairs = options(combined, "Restaurant and time combinations", plan.combinations ?? [], {}, (row, item) => {
-    const getRestaurant = restaurantFields(row, item.restaurant ?? {}, view, api);
-    const getTime = timeFields(row, item.time ?? {}, view);
-    return () => ({ restaurant: getRestaurant(), time: getTime() });
-  });
-  const restaurantMulti = input(separate, "Allow multiple restaurant votes", "checkbox", plan.restaurantMulti ?? false);
-  const timeMulti = input(separate, "Allow multiple date and time votes", "checkbox", plan.timeMulti ?? true);
-  const combinedMulti = input(combined, "Allow multiple combination votes", "checkbox", plan.combinedMulti ?? false);
-  function switchMode() {
-    separate.hidden = mode.value !== "separate";
-    combined.hidden = mode.value !== "combined";
-    for (const control of separate.querySelectorAll("input, select")) control.disabled = separate.hidden;
-    for (const control of combined.querySelectorAll("input, select")) control.disabled = combined.hidden;
-  }
-  mode.addEventListener("change", switchMode);
-  switchMode();
-  form.append(separate, combined);
-  const timezone = input(form, "Timezone", "text", plan.zone || view.defaultZone);
-  const duration = input(form, "Duration in minutes", "number", plan.duration ?? 120);
-  duration.min = 15;
-  duration.max = 1440;
-  const pollHours = input(form, "Voting duration in hours", "number", plan.pollHours ?? 72);
-  pollHours.min = 1;
-  pollHours.max = 768;
-  const notes = input(form, "Meeting notes (optional)", "textarea", plan.notes);
-  notes.maxLength = 700;
-  const actions = el("div", undefined, "meeting-links");
-  const draft = button("Save draft", null, "submit");
-  draft.value = "draft";
-  const publish = button("Confirm or open voting", null, "submit");
-  publish.value = "publish";
+  form.append(el("h2", view.historicalOnly ? "Historical meeting" : "Plan the meeting"));
+  const publish = button("Confirm meeting", null, "submit");
+  publish.value = view.historicalOnly ? "backfill" : "publish";
   publish.className = "primary";
-  actions.append(draft, publish);
-  if (view.admin) {
-    const backfill = button("Save historical meeting", null, "submit");
-    backfill.value = "backfill";
-    actions.append(backfill);
+  let restaurants = () => [];
+  let times = () => [];
+  function selectedOptions() {
+    return { restaurants: restaurants().filter(item => item.name), times: times().filter(item => item.local) };
   }
-  form.append(actions);
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const value = { zone: timezone.value, duration: Number(duration.value), pollHours: Number(pollHours.value),
-      notes: notes.value, restaurantMulti: restaurantMulti.checked, timeMulti: timeMulti.checked,
-      combinedMulti: combinedMulti.checked };
-    if (mode.value === "combined") {
-      value.combinations = pairs().filter(item => item.restaurant.name || item.time.local);
-    } else {
-      value.restaurants = restaurants().filter(item => item.name || item.address || item.mapUrl);
-      value.times = times().filter(item => item.local);
+  function updateAction() {
+    if (view.historicalOnly) {
+      publish.textContent = "Save historical meeting";
+      return;
     }
-    save({ action: event.submitter?.value ?? "draft", plan: value });
+    const options = selectedOptions();
+    publish.textContent = options.restaurants.length > 1 || options.times.length > 1 ? "Open voting" : "Confirm meeting";
+  }
+
+  const unique = (items, key) => [...new Map(items.map(item => [key(item), item])).values()];
+  const groups = el("div", undefined, "planner-groups");
+  if (plan.combinations?.length) {
+    form.append(el("p", "Review these restaurant and time options before opening a new vote."));
+  }
+  restaurants = optionList(groups, {
+    heading: "Restaurants", addLabel: "Add restaurant", removeLabel: "Remove restaurant",
+    initial: plan.combinations?.length
+      ? unique(plan.combinations.map(item => item.restaurant), item => JSON.stringify(item))
+      : plan.restaurants ?? [],
+    render: (row, item) => restaurantFields(row, item, view, api), changed: updateAction,
   });
+  times = optionList(groups, {
+    heading: "Dates and times", addLabel: "Add date", removeLabel: "Remove date",
+    initial: plan.combinations?.length ? unique(plan.combinations.map(item => item.time), item => item.start) : plan.times ?? [],
+    render: (row, item) => timeFields(row, item, view), changed: updateAction,
+  });
+  form.append(groups);
+
+  const advanced = el("details", undefined, "planner-advanced");
+  advanced.append(el("summary", "Advanced options"));
+  const settings = el("div", undefined, "planner-settings");
+  const duration = input(settings, "Meeting length (hours)", "number", (plan.duration ?? 120) / 60);
+  duration.min = "0.25";
+  duration.max = "24";
+  duration.step = "0.25";
+  duration.required = true;
+
+  const voting = el("fieldset", undefined, "planner-segments");
+  voting.append(el("legend", "Voting duration"));
+  for (const days of [3, 7]) {
+    const label = el("label");
+    const radio = el("input");
+    radio.type = "radio";
+    radio.name = "poll-days";
+    radio.value = days;
+    radio.checked = days === (plan.pollHours === 168 ? 7 : 3);
+    label.append(radio, el("span", days + " days"));
+    voting.append(label);
+  }
+  const restaurantMulti = input(settings, "Allow multiple restaurant votes", "checkbox", plan.restaurantMulti ?? true);
+  const timeMulti = input(settings, "Allow multiple date votes", "checkbox", plan.timeMulti ?? true);
+  settings.insertBefore(voting, restaurantMulti.parentElement);
+  advanced.append(settings);
+  form.append(advanced);
+  if (view.historicalOnly) {
+    voting.hidden = true;
+    restaurantMulti.parentElement.hidden = true;
+    timeMulti.parentElement.hidden = true;
+  }
+
+  const actions = el("div", undefined, "meeting-links planner-actions");
+  if (!view.historicalOnly) {
+    const draft = button("Save draft", null, "submit");
+    draft.value = "draft";
+    actions.append(draft);
+  }
+  actions.append(publish);
+  form.append(actions);
+  form.addEventListener("input", updateAction);
+  form.addEventListener("change", updateAction);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    save({ action: event.submitter?.value ?? publish.value, plan: {
+      ...selectedOptions(), zone: plan.zone ?? view.defaultZone, duration: Math.round(Number(duration.value) * 60),
+      pollDays: Number(new FormData(form).get("poll-days")),
+      restaurantMulti: restaurantMulti.checked, timeMulti: timeMulti.checked,
+    } });
+  });
+  updateAction();
   parent.append(form);
 }
 
@@ -230,7 +351,7 @@ function renderPoll(parent, poll, view, save) {
   const name = { restaurant: "Restaurant poll", time: "Date and time poll", combined: "Restaurant and time poll" }[poll.kind];
   const block = el("section", undefined, "meeting-poll");
   block.append(el("h3", name));
-  if (poll.closesAt) block.append(el("p", "Closes " + formatMeetingTime(poll.closesAt, view.meeting.plan?.zone ?? view.defaultZone)));
+  if (poll.closesAt) block.append(el("p", "Closes " + formatMeetingTime(poll.closesAt, view.pollZone)));
   if (poll.state === "cancelled") block.append(el("p", "Cancelled or replaced"));
   if (poll.state === "decision") block.append(el("p", "Awaiting picker decision"));
   if (poll.state === "closing") block.append(el("p", "Final tally pending"));
@@ -253,41 +374,7 @@ function renderPoll(parent, poll, view, save) {
   parent.append(block);
 }
 
-function backfillPage(container, view, api) {
-  const form = el("form", undefined, "meeting-form");
-  const title = el("h1", "Add historical meeting");
-  title.id = "meeting-title";
-  const feedback = el("p");
-  feedback.setAttribute("role", "status");
-  const picker = dropdown(form, "Picker", [["", "Choose a picker"],
-    ...view.members.map(member => [member.discordId, member.name])]);
-  const readRestaurant = restaurantFields(form, {}, { restaurants: [], lookup: false }, api);
-  const readTime = timeFields(form, {}, { ...view, defaultTime: "19:00" });
-  const zone = input(form, "Timezone", "text", "America/New_York");
-  const notes = input(form, "Meeting notes (optional)", "textarea");
-  const save = button("Save historical meeting", null, "submit");
-  form.append(save, feedback);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    save.disabled = true;
-    try {
-      const saved = await api("/api" + meetingPath(view), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "backfill", revision: 0, pickerId: picker.value,
-          plan: { restaurants: [readRestaurant()], times: [readTime()], zone: zone.value, notes: notes.value } }),
-      });
-      meetingPage(container, saved, api);
-    } catch (error) {
-      feedback.textContent = error.message;
-      save.disabled = false;
-    }
-  });
-  container.replaceChildren(link("Back to schedule", "/#history"), title, el("p", view.id), form);
-  container.hidden = false;
-}
-
 export function meetingPage(container, view, api) {
-  if (view.unassigned) return backfillPage(container, view, api);
   const heading = el("h1", new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" })
     .format(new Date(view.year, view.month - 1, 1)));
   heading.id = "meeting-title";
@@ -306,6 +393,7 @@ export function meetingPage(container, view, api) {
       result.textContent = "Saved.";
     } catch (error) {
       feedback.textContent = error.message;
+      feedback.scrollIntoView({ block: "nearest" });
       for (const control of formButtons) control.disabled = false;
     }
   };
@@ -331,11 +419,10 @@ export function meetingPage(container, view, api) {
   if (confirmed) {
     const block = el("section", undefined, "meeting-details");
     block.append(el("h2", view.meeting.cancelled ? "Cancelled arrangements" : "Confirmed arrangements"),
-      el("p", formatMeetingTime(confirmed.start, confirmed.zone) + " · " + confirmed.zone),
+      el("p", formatMeetingTime(confirmed.start, confirmed.zone)),
       el("p", [confirmed.restaurant.name, confirmed.restaurant.address].filter(Boolean).join(" · ")));
-    if (confirmed.notes) block.append(el("p", confirmed.notes));
     inlineLinks(block, [
-      ["Directions", view.location?.preferred], ["Apple Maps", view.location?.apple], ["Google Maps", view.location?.google],
+      ["Directions", view.location?.preferred],
       ["Discord event", view.meeting.cancelled ? undefined : view.event],
       [view.meeting.cancelled ? "Discord announcement" : "RSVP in Discord", view.announcement],
       ["Download .ics", view.meeting.cancelled ? undefined : "/api" + meetingPath(view) + ".ics"],

@@ -185,11 +185,10 @@ export function createWebServer(config: WebConfig) {
 
     const isAdministrator = async () => memberId === process.env.ADMIN_DISCORD_ID || !!await config.isAdmin?.(memberId);
 
-    async function clubResponse(currentSchedule: Schedule) {
+    function clubResponse(currentSchedule: Schedule) {
       const view = bookClubView(currentSchedule, memberId!, currentYearMonth(), listMeetings());
       const calendarUrl = config.calendarToken ? new URL("/calendar/" + config.calendarToken + ".ics", config.baseUrl).href : undefined;
-      const admin = await isAdministrator();
-      return sendJson(res, 200, { ...view, calendarUrl, ...(admin && { members: currentSchedule.members }) });
+      return sendJson(res, 200, { ...view, calendarUrl });
     }
     if (method === "GET" && path === "/api/club") return clubResponse(schedule);
 
@@ -197,21 +196,7 @@ export function createWebServer(config: WebConfig) {
     const month = monthRoute && parseMonth(monthRoute[1]);
     if (month && monthRoute) {
       const slot = schedule.rotation.find(slot => compareSlots(slot, month) === 0);
-      if (!slot) {
-        if (!await isAdministrator()) throw new RequestError(404, "This month has no assignment.");
-        if (method === "GET" && !monthRoute[2]) {
-          return sendJson(res, 200, { ...month, id: monthKey(month), admin: true, unassigned: true, members: schedule.members });
-        }
-        if (method === "POST" && !monthRoute[2]) {
-          const body = object(await readJson(req, 32_768));
-          if (body.action !== "backfill" || body.revision !== 0 || typeof body.pickerId !== "string") {
-            throw new RequestError(400, "Choose a picker and save this historical meeting.");
-          }
-          saveMeeting(month, { id: memberId, admin: true }, 0, "backfill", body.plan, new Date(), body.pickerId);
-          return sendJson(res, 200, meetingView(config, readSchedule(), listMeetings(), month, memberId, true));
-        }
-        throw new RequestError(404, "This month has no assignment.");
-      }
+      if (!slot) throw new RequestError(404, "This month has no assignment.");
       const admin = await isAdministrator();
       const view = () => meetingView(config, schedule, listMeetings(), month, memberId, admin);
       if (method === "GET" && monthRoute[2] === ".ics") {

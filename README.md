@@ -110,16 +110,19 @@ Omit `WEB_PUBLIC_URL` to run in bot-only mode.
 
 Open **Meeting details** from the schedule. The assigned picker and
 administrators can save a draft, confirm one restaurant and time, or open native
-Discord polls for multiple options. Choose combinations when a date depends on
-the restaurant. Paired polls share a duration and close on their Discord timers.
-Dewey syncs finalized tallies and asks the picker to decide ties and empty polls.
+Discord polls for multiple options. Past restaurants appear as you type.
+Meetings default to two hours and polls to three days with multiple votes allowed.
+Use **Advanced options** to change those settings or select seven days.
+Paired polls close on their Discord timers. Dewey syncs finalized tallies and
+asks the picker to decide ties and empty polls.
 
 Once confirmed, Dewey announces the meeting and creates a Discord event.
 Members use **Yes** or **No** on the announcement to RSVP. The picker uses
 the Yes headcount on the month page to make any restaurant arrangements.
 A change to the start date or time opens a fresh round of RSVPs. Dewey sends
 planning reminders to the picker and uses Discord's event notifications for
-upcoming meetings. Administrators can add earlier meetings from **Past picks**.
+upcoming meetings. Administrators can update meeting details on an existing
+month in **Past picks**.
 
 To record the known December 3, 2026 meetup at 6:00 PM at Harry's Alehouse in
 Fredericksburg, run `node --env-file-if-exists=.env dist/scripts/record-november-2026-meeting.js`
@@ -140,8 +143,8 @@ November pick and skips the month if it already has a meeting.
   `MEETING_RESTAURANT_AREA` defaults to Fredericksburg, Virginia. To enable
   suggestions, use a server-side `GOOGLE_PLACES_API_KEY` restricted to
   **Places API (New)**. Dewey limits upstream lookup to 100 requests per UTC
-  day. Suggestions can show an attributed Google address preview. Use the
-  restaurant's own address for a location that Dewey can retain and share.
+  day. Suggestions can show an attributed address preview, and Dewey can
+  retain the selected Google Place ID for directions.
 - Generate `MEETING_CALENDAR_TOKEN` with
   `node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))'`.
   With it configured, signed-in members can copy the club calendar URL from

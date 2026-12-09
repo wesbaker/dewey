@@ -153,6 +153,7 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   const page = await request(`/meetings/${key}`);
   expect(page.status).toBe(200);
   expect(page.body).toContain('id="meeting"');
+  expect(page.body).not.toContain('id="historical-month"');
   expect((await request(meetingRoute)).status).toBe(401);
   const meetingOptions = { method: "POST", cookie, origin: baseUrl.origin };
   const plan = { restaurants: [{ name: "Diner", address: "Main Street" }],

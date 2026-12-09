@@ -120,20 +120,47 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .meeting-book { margin: .75rem 0; }
 .meeting-book img { object-fit: cover; }
 .meeting-status { font-weight: 600; }
-.meeting-form, .meeting-poll { border-block-start: 1px solid currentColor; padding-block: 1rem; }
-.meeting-form fieldset { margin: .75rem 0; padding: .75rem; min-width: 0; }
-.meeting-option + .meeting-option { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid currentColor; }
-.meeting-options { margin-bottom: .75rem; }
-.meeting-field { display: block; margin-block: .55rem; }
-.meeting-field input:not([type=checkbox]), .meeting-field select, .meeting-field textarea {
-  display: block; width: 100%; max-width: 34rem;
-}
-.meeting-field input[type=checkbox] { margin-inline-end: .45rem; }
-.meeting-field textarea { font: inherit; resize: vertical; min-height: 4rem; color: inherit; }
-.place-results { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .5rem; }
-.place-results small { flex-basis: 100%; }
-.place-results:not(:empty) { border: 1px solid var(--line); padding: .55rem; background: var(--panel); }
-.google-maps-attribution { font: 400 normal 14px Roboto, system-ui, sans-serif; white-space: nowrap; color: #1f1f1f; }
+.meeting-form, .meeting-poll { border-block-start: 1px solid var(--line); padding-block: 1rem; }
+.meeting-form { padding-block-start: 1.5rem; }
+.meeting-field { display: block; margin: 0; }
+.meeting-field input:not([type=checkbox]), .meeting-field select { display: block; width: 100%; margin-top: .3rem; }
+.planner-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; margin-block: 1.35rem; }
+.planner-list-title { margin: 0 0 .55rem; font: 650 .92rem/1.4 system-ui, sans-serif; }
+.planner-options { display: grid; gap: .45rem; }
+.planner-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; align-items: start; }
+.planner-option input { width: 100%; }
+.planner-date-time { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: .4rem; }
+.planner-restaurant { position: relative; min-width: 0; }
+.planner-remove { min-width: 2rem; padding-inline: 0; border-color: transparent; color: var(--muted); background: transparent; }
+.planner-remove, .planner-add { font-size: .9rem; }
+.planner-add { margin-top: .28rem; padding-inline: 0; border-color: transparent; background: transparent; color: var(--green); }
+.planner-add:hover:not(:disabled), .planner-remove:hover:not(:disabled) { border-color: transparent; text-decoration: underline; }
+.planner-advanced { border-block: 1px solid var(--line); padding-block: .7rem; margin-bottom: 1rem; }
+.planner-advanced summary { color: var(--green); font-weight: 600; cursor: pointer; }
+.planner-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem 1.25rem; padding-block: .9rem .15rem; }
+.planner-settings input[type=number] { max-width: 8rem; }
+.planner-settings label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .5rem; font-weight: 500; }
+.planner-settings input[type=checkbox] { inline-size: 1rem; block-size: 1rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--green); flex: none; }
+.planner-segments { margin: 0; padding: 0; border: 0; min-width: 0; }
+.planner-segments legend { padding: 0; margin-bottom: .3rem; font-size: .88rem; font-weight: 600; }
+.planner-segments label { display: inline-grid; position: relative; margin: 0; }
+.planner-segments label + label { margin-inline-start: .3rem; }
+.planner-segments input { position: absolute; inset: 0; opacity: 0; margin: 0; padding: 0; cursor: pointer; }
+.planner-segments span { display: grid; place-items: center; min-height: 2.65rem; padding-inline: .65rem; border: 1px solid var(--line); border-radius: .35rem; }
+.planner-segments input:checked + span { background: var(--green); color: var(--primary-ink); border-color: var(--green); }
+.planner-segments input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.planner-actions { justify-content: flex-end; gap: .55rem; }
+.restaurant-suggestions { position: absolute; z-index: 2; inset: calc(100% + .25rem) 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: .4rem; box-shadow: 0 .35rem 1rem #0002; }
+.restaurant-suggestions ul { list-style: none; margin: 0; padding: .2rem; max-height: 15rem; overflow: auto; }
+.restaurant-suggestions li { display: grid; padding: .4rem .55rem; min-height: 2.6rem; border-radius: .25rem; cursor: pointer; overflow-wrap: anywhere; }
+.restaurant-suggestions li:hover, .restaurant-suggestions li[aria-selected=true] { background: var(--panel); }
+.restaurant-suggestions small { color: var(--muted); }
+.restaurant-attribution { display: flex; flex-wrap: wrap; gap: .25rem .55rem; padding: .35rem .75rem; border-top: 1px solid var(--line); font-size: .8rem; }
+.restaurant-attribution:empty { display: none; }
+.google-maps-attribution { font: 400 .875rem Roboto, system-ui, sans-serif; white-space: nowrap; color: #1f1f1f; }
 @media (prefers-color-scheme: dark) {
   .google-maps-attribution { color: white; }
+}
+@media (max-width: 44rem) {
+  .planner-groups { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 }

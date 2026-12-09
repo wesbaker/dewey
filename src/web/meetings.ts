@@ -1,8 +1,13 @@
 import { compareSlots, type Schedule } from "../types.js";
-import { directions, monthKey, type Month } from "../meetings/planning.js";
+import { currentYearMonth } from "../rotation.js";
+import { directions, monthKey, type Month, type Restaurant } from "../meetings/planning.js";
 import { jobFailures } from "../meetings/jobs.js";
 import { canPickerManage, emptyMeeting, previousMeetingTime, selectedRestaurants, type Meeting } from "../meetings/store.js";
 import type { WebConfig } from "./auth.js";
+
+function meetingDirections(restaurant: Restaurant) {
+  if (restaurant.address || restaurant.mapUrl || restaurant.placeId) return directions(restaurant);
+}
 
 export function status(meeting: Meeting): string {
   if (meeting.polls.some(poll => poll.state === "decision")) return "Awaiting picker decision";
@@ -22,7 +27,7 @@ export function meetingSummary(meeting: Meeting) {
   return {
     status: status(meeting), start: meeting.cancelled ? undefined : meeting.confirmed?.start,
     zone: meeting.confirmed?.zone, restaurant: meeting.confirmed?.restaurant.name,
-    directions: meeting.confirmed && directions(meeting.confirmed.restaurant).preferred,
+    directions: meeting.confirmed && meetingDirections(meeting.confirmed.restaurant)?.preferred,
     yes: Object.values(meeting.responses).filter(response => response === "yes").length,
   };
 }
@@ -41,7 +46,9 @@ export function meetingView(config: WebConfig, schedule: Schedule, meetings: Mee
   });
   const zone = process.env.MEETING_TIMEZONE?.trim() || "America/New_York";
   return {
-    year: month.year, month: month.month, id: monthKey(month), canManage, admin,
+    year: month.year, month: month.month, canManage,
+    historicalOnly: admin && (meeting.historical || (!meeting.confirmed && compareSlots(month, currentYearMonth()) < 0)),
+    pollZone: meeting.votingPlan?.zone ?? zone,
     picker: schedule.members.find(member => member.discordId === slot.memberId)?.name,
     book: slot.bookTitle || slot.bookUrl ? { title: slot.bookTitle, author: slot.bookAuthor, url: slot.bookUrl, cover: slot.bookCoverUrl } : undefined,
     status: status(meeting),
@@ -50,7 +57,7 @@ export function meetingView(config: WebConfig, schedule: Schedule, meetings: Mee
       polls: meeting.polls.map(decoratePoll), archivedPolls: meeting.archivedPolls.map(decoratePoll),
       ...(canManage && { plan: meeting.plan }),
     },
-    location: meeting.confirmed && directions(meeting.confirmed.restaurant),
+    location: meeting.confirmed && meetingDirections(meeting.confirmed.restaurant),
     announcement: discordLink(config, meeting.announcementId),
     event: meeting.eventId && config.guildId ? "https://discord.com/events/" + config.guildId + "/" + meeting.eventId : undefined,
     rsvp: rsvpEnabled ? { attending, awaiting, no, yes: attending.length } : undefined,

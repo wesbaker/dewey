@@ -48,6 +48,17 @@ it("requires only the necessary polls and supports dependent options", () => {
   ] })).map(({ kind, options }) => [kind, options.length])).toEqual([["combined", 2]]);
 });
 
+it("defaults both separate ballots to multiple choices for three days", () => {
+  const restaurants = [restaurant, { name: "Second Diner" }];
+  const times = [when, later];
+  const defaults = parsePlan({ restaurants, times });
+  expect(defaults.duration).toBe(120);
+  expect(planPolls(defaults).map(({ hours, multi }) => [hours, multi])).toEqual([[72, true], [72, true]]);
+  const advanced = parsePlan({ restaurants, times, pollDays: 7, restaurantMulti: false });
+  expect(planPolls(advanced).map(({ hours, multi }) => [hours, multi])).toEqual([[168, false], [168, true]]);
+  expect(() => parsePlan({ restaurants, times, pollDays: 5 })).toThrow(/3 or 7 days/);
+});
+
 it("requires an explicit choice for DST folds and rejects nonexistent local times", () => {
   expect(() => meetingTime("2027-03-14T02:15", "America/New_York")).toThrow(/does not exist/i);
   expect(() => meetingTime("2027-11-07T01:30", "America/New_York")).toThrow(/occurs twice/i);

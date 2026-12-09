@@ -98,7 +98,6 @@ function renderClub(data) {
   byId("member").textContent = data.name;
   renderList("upcoming", data.upcoming, "No upcoming months are scheduled.");
   renderList("past", data.history, "No past picks yet.");
-  byId("historical-month").hidden = !data.members;
 
   const next = byId("next-meeting");
   next.hidden = !data.nextMeeting;
@@ -109,10 +108,13 @@ function renderClub(data) {
       " · " + upcoming.meeting.restaurant);
     const details = element("a", upcoming.bookTitle || "Meeting details");
     details.href = meetingPath(upcoming);
+    const links = element("div", undefined, "meeting-links");
+  links.append(details);
+  if (upcoming.meeting.directions) {
     const directions = element("a", "Directions");
     directions.href = upcoming.meeting.directions;
-    const links = element("div", undefined, "meeting-links");
-    links.append(details, directions);
+    links.append(directions);
+  }
     next.replaceChildren(heading, when, links);
   }
   byId("calendar-subscription").hidden = !data.calendarUrl;
@@ -247,12 +249,6 @@ byId("account").addEventListener("submit", async (event) => {
     byId("status").textContent = "Couldn’t sign out. Try again.";
     byId("status").hidden = false;
   }
-});
-
-byId("historical-month").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const month = byId("history-month").value;
-  if (month) location.assign("/meetings/" + month);
 });
 
 byId("copy-calendar").addEventListener("click", async () => {

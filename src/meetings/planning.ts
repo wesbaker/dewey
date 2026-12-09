@@ -137,12 +137,16 @@ export function parsePlan(value: unknown): Plan {
   if (combinations.length && (restaurants.length || times.length)) {
     throw new MeetingError("Choose separate options or complete restaurant and time combinations.");
   }
+  const days = row.pollDays;
+  if (days !== undefined && days !== 3 && days !== 7) {
+    throw new MeetingError("Choose a voting duration of 3 or 7 days.");
+  }
   return {
     restaurants, times, combinations, zone,
     duration: integer(row.duration, 120, 15, 1440),
     notes: field(row.notes, 700),
-    pollHours: integer(row.pollHours, 72, 1, 768),
-    restaurantMulti: row.restaurantMulti === true,
+    pollHours: days === undefined ? integer(row.pollHours, 72, 1, 768) : days * 24,
+    restaurantMulti: row.restaurantMulti !== false,
     timeMulti: row.timeMulti !== false,
     combinedMulti: row.combinedMulti === true,
   };
