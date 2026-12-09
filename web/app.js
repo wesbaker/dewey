@@ -106,7 +106,12 @@ function renderClub(data) {
   renderList("past", data.history, "No past picks yet.");
 
   byId("calendar-subscription").hidden = !data.calendarUrl;
-  if (data.calendarUrl) byId("calendar-url").value = data.calendarUrl;
+  const calendarShortcut = byId("calendar-shortcut");
+  calendarShortcut.hidden = !data.calendarUrl;
+  if (data.calendarUrl) {
+    calendarShortcut.href = data.calendarUrl;
+    byId("calendar-url").value = data.calendarUrl;
+  }
 
 }
 

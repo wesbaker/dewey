@@ -140,7 +140,9 @@ update links directly to the RSVP buttons on the original announcement.
 Once the meeting is confirmed, use **Change meeting** to reopen the planner. Dewey sends
 planning reminders to the picker. The club calendar includes confirmed meetings
 and links to their Discord announcements when available. Administrators can
-update meeting details on an existing month in **Past picks**.
+record or update a single restaurant and date for a historical month in **Past picks**.
+When the calendar feed is enabled, use the calendar icon next to **Upcoming
+schedule** to open the subscription URL.
 
 Within 24 hours of a confirmed meeting, Dewey posts once in the meeting
 channel, mentions the current picker, and reports the current **Attending**

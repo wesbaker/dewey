@@ -385,7 +385,14 @@ it("lets an administrator backfill a historical month with no existing assignmen
   const historical = { year: 2024, month: 12 };
   const details = { ...plan, times: [{ local: "2024-12-12T19:00" }] };
   expect(() => saveMeeting(historical, picker, 0, "backfill", details, now, "222")).toThrow();
-  const saved = saveMeeting(historical, { ...picker, admin: true }, 0, "backfill", details, now, "222");
+  const admin = { ...picker, admin: true };
+  expect(() => saveMeeting(historical, admin, 0, "backfill", {
+    ...details, restaurants: [restaurant, { name: "Second Diner" }],
+  }, now, "222")).toThrow(/one past meeting/);
+  expect(() => saveMeeting(historical, admin, 0, "backfill", {
+    ...details, times: [...details.times, { local: "2024-12-13T19:00" }],
+  }, now, "222")).toThrow(/one past meeting/);
+  const saved = saveMeeting(historical, admin, 0, "backfill", details, now, "222");
   expect(saved).toMatchObject({ historical: true, confirmed: { restaurant } });
   const { runMeetingWorker } = await import("./worker.js");
   const discord = { postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), announcement: vi.fn(),
