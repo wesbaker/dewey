@@ -14,6 +14,7 @@ pointer for tools that look for that filename.
 - **Durable mid-month reminders** — queues reminders in SQLite, delivers them to the configured channel on the 15th, catches up after downtime, retries transient failures, and alerts the admin after the third failed attempt
 - **Book source links** in `/next` — shows Goodreads plus Amazon, Audible, Libby, and Hoopla links for picked books
 - **Member website** for viewing past picks, seeing the schedule, and setting your pick with Goodreads search or a pasted link
+- **Meeting coordination** — plan dates and restaurants, vote and RSVP in Discord, and subscribe to the club calendar.
 - **Slash commands** for managing the schedule
 
 ### Commands
@@ -55,9 +56,15 @@ Members can only set the pick for their own upcoming slot. Admins can specify a 
 The web app runs inside the Dewey bot process and uses the same SQLite schedule.
 Dewey automatically follows your device’s light or dark appearance.
 Sign in with Discord using an account registered in Dewey with `/addmember`.
-Members can view the current and upcoming schedule and past books, then use
-**Your pick** to set or replace a book for any current or future month assigned
-to them. A Goodreads title search shows matching books with cover thumbnails
+Members can view the schedule and past books. Open a month from its schedule
+row to pick a book and plan its meeting. For a current or upcoming month
+assigned to you, **Change book** reopens the picker after a book has been saved.
+A fresh month keeps **Plan the meeting** collapsed. You can open it immediately
+or save the book first. Saving a book opens the planner and leaves it visible
+on future visits. Saved meeting drafts also open automatically. With Discord
+meetings enabled, a new web pick is announced in the configured meeting
+channel with the same book embed as `/pick`.
+A Goodreads title search shows matching books with cover thumbnails
 when available. You can also paste a Goodreads book page URL and preview it
 before saving. If Goodreads metadata is unavailable, you can still save the
 link. Search uses Goodreads’ website autocomplete and may be unavailable if
@@ -104,6 +111,95 @@ For local development, use `WEB_PUBLIC_URL=http://127.0.0.1:30002`,
 register `http://127.0.0.1:30002/auth/discord/callback` with your development
 Discord application, and use that application’s credentials with `npm run dev`.
 Omit `WEB_PUBLIC_URL` to run in bot-only mode.
+
+## Meeting coordination
+
+Open a month’s meeting link from the schedule. The first upcoming reading
+month is marked **Next up**. The assigned picker and
+administrators can save a draft, confirm one restaurant and time, or open native
+Discord polls for multiple options. Past restaurants filter as you type, and
+all date options use the same meeting time, which defaults to 6:00 PM. After
+you pick a date, each new option starts with a suggested date in the same month.
+Meetings default to two hours and polls to three days with multiple votes allowed.
+Use **Advanced options** to change those settings or select seven days.
+When both polls are needed, Dewey posts the restaurant poll first and the date
+poll second. Date options run from earliest to latest. The month page shows
+vote counts and links to Discord to vote. The page refreshes active vote
+counts and highlights each winning option as its poll finishes.
+Under **Manage voting**, pickers can close polls early or cancel voting from
+the same row. Each override row names the poll it changes. Cancel voting
+before editing the options. Each poll closes on its Discord timer. Dewey syncs finalized tallies,
+sends the picker a Discord DM for ties and empty polls, and announces the
+confirmed meeting in the channel once both choices are settled.
+
+Once confirmed, Dewey posts the meeting date, time, and restaurant in Discord.
+Members use **Attending** or **Not attending** on the announcement to RSVP. The picker uses
+the Yes headcount on the month page to make any restaurant arrangements.
+A change to the start date or time opens a fresh round of RSVPs. The Discord
+update links directly to the RSVP buttons on the original announcement.
+Once the meeting is confirmed, use **Change meeting** to reopen the planner. Dewey sends
+planning reminders to the picker. The club calendar includes confirmed meetings
+and links to their Discord announcements when available. Administrators can
+update meeting details on an existing month in **Past picks**.
+
+Within 24 hours of a confirmed meeting, Dewey posts once in the meeting
+channel, mentions the current picker, and reports the current **Attending**
+count. Cancelled and past meetings do not send this reminder.
+
+The local meeting preview includes book picks for a confirmed upcoming meeting
+and a past meeting, plus an open month for trying the planner.
+
+To record the known December 3, 2026 meetup at 6:00 PM at Harry's Alehouse in
+Fredericksburg, run `node --env-file-if-exists=.env dist/scripts/record-november-2026-meeting.js`
+from the deployed checkout after building. It records the meeting under Alan's
+November pick and skips the month if it already has a meeting.
+
+### Meeting integration settings
+
+- Set `MEETING_CHANNEL_ID` to the existing book club channel. Grant the bot
+  **View Channel**, **Send Messages**, **Send Polls**, **Read Message History**,
+  and **Embed Links** there. Ensure Discord can deliver DMs from the bot to
+  the picker and admin.
+- Set `MEETING_MEMBER_ROLE_ID` to mention a role when a meeting is confirmed,
+  rescheduled, or cancelled. Discord must allow the bot to
+  mention that role. The existing gateway receives RSVP button interactions.
+- `MEETING_TIMEZONE` defaults to `America/New_York`. Optional
+  `MEETING_RESTAURANT_AREA` defaults to Fredericksburg, Virginia. To enable
+  suggestions, use a server-side `GOOGLE_PLACES_API_KEY` restricted to
+  **Places API (New)**. Dewey limits upstream lookup to 100 requests per UTC
+  day. Suggestions can show an attributed address preview, and Dewey can
+  retain the selected Google Place ID for directions.
+- Generate `MEETING_CALENDAR_TOKEN` with
+  `node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))'`.
+  With it configured, signed-in members can copy the club calendar URL from
+  Dewey. Treat that URL as a shared club secret and keep it out of URL access
+  logs at the reverse proxy. To revoke it, replace the token and restart Dewey.
+  Subscribers then add the new URL. Individual downloads are available from
+  each confirmed meeting page.
+- Restart the Pi process with `pm2 restart dewey --update-env` after editing
+  `.env`. Test with mock integrations or a separate development guild before
+  enabling the real book club channel. Administrators can view Discord
+  delivery failures on the affected meeting page.
+
+### Test Discord locally
+
+Use a development bot and a test Discord server so announcements and
+reminders stay in the test environment. Set both `MEETING_CHANNEL_ID` and
+`REMINDER_CHANNEL_ID` to the test channel. Set `WEB_PUBLIC_URL` to
+`http://127.0.0.1:30002`, register its OAuth callback as described above, and
+set the development application's `DISCORD_CLIENT_SECRET`. Keep the test
+credentials in an environment file outside this checkout.
+
+```sh
+DEWEY_DATA_DIR="$(mktemp -d)" DOTENV_CONFIG_PATH=/path/to/dewey-test.env npm run dev
+```
+
+Use `/addmember` for the test accounts and `/assign` to give a picker an
+upcoming month. In Dewey, save the book and a meeting draft, then open voting
+with two dates more than three days out. Cast a vote in Discord and use
+**Close early** in Dewey. Verify the winning date, the channel announcement,
+and the RSVP counts. Reschedule once to check that Dewey updates the
+original announcement and links to the updated RSVP buttons.
 
 ## Setup
 

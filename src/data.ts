@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { goodreadsEditionId } from "./goodreads.js";
+import { createMeetingSchema } from "./meetings/schema.js";
 import type { Exclusion, Member, RotationSlot, Schedule } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -80,6 +81,11 @@ function createSchema(db: DatabaseSync): void {
       PRIMARY KEY (member_id, month)
     );
 
+    CREATE TABLE IF NOT EXISTS book_authors (
+      edition_id TEXT PRIMARY KEY,
+      author TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS book_covers (
       edition_id TEXT PRIMARY KEY,
       cover_url TEXT NOT NULL
@@ -131,7 +137,21 @@ function transaction<T>(db: DatabaseSync, work: () => T): T {
   }
 }
 
+function reviseMeetingCalendar(db: DatabaseSync, year: number, month: number): void {
+  db.prepare(`
+    UPDATE meetings
+    SET state = json_set(state, '$.calendarRevision', json_extract(state, '$.calendarRevision') + 1, '$.updatedAt', ?)
+    WHERE month = ? AND json_type(state, '$.confirmed') = 'object'
+  `).run(new Date().toISOString(), year + "-" + String(month).padStart(2, "0"));
+}
+
 function writeScheduleRows(db: DatabaseSync, schedule: Schedule): void {
+  const published = db.prepare(`
+    SELECT r.year, r.month, r.book_title, r.book_url, r.member_id, members.name
+    FROM rotation r JOIN members ON r.member_id = members.discord_id
+    JOIN meetings ON meetings.month = printf('%04d-%02d', r.year, r.month)
+    WHERE json_type(meetings.state, '$.confirmed') = 'object'
+  `).all();
   db.exec(
     "DELETE FROM rotation; DELETE FROM exclusions; DELETE FROM members; DELETE FROM settings WHERE key = 'reminder_channel_id';"
   );
@@ -159,6 +179,15 @@ function writeScheduleRows(db: DatabaseSync, schedule: Schedule): void {
       position
     );
   });
+
+  for (const row of published) {
+    const slot = schedule.rotation.find(candidate => candidate.year === row.year && candidate.month === row.month);
+    const picker = schedule.members.find(member => member.discordId === slot?.memberId);
+    if (slot?.memberId !== row.member_id || picker?.name !== row.name ||
+        (slot?.bookTitle ?? null) !== row.book_title || (slot?.bookUrl ?? null) !== row.book_url) {
+      reviseMeetingCalendar(db, Number(row.year), Number(row.month));
+    }
+  }
 
   const insertExclusion = db.prepare(
     "INSERT INTO exclusions (member_id, month, position) VALUES (?, ?, ?)"
@@ -206,6 +235,7 @@ export function initializeDataStore(): void {
   try {
     transaction(db, () => {
       createSchema(db);
+      createMeetingSchema(db);
       const migrationComplete = db
         .prepare("SELECT 1 FROM settings WHERE key = ?")
         .get(IMPORT_COMPLETE_KEY);
@@ -287,6 +317,9 @@ export function readSchedule(): Schedule {
     const covers = new Map(db.prepare("SELECT edition_id, cover_url FROM book_covers").all()
       .map((row) => [row.edition_id as string, row.cover_url as string]));
 
+    const authors = new Map(db.prepare("SELECT edition_id, author FROM book_authors").all()
+      .map(row => [row.edition_id as string, row.author as string]));
+
     return {
       members: members.map(
         (member): Member => ({ discordId: member.discord_id, name: member.name })
@@ -295,6 +328,7 @@ export function readSchedule(): Schedule {
         (slot): RotationSlot => {
           const editionId = slot.book_url ? goodreadsEditionId(slot.book_url) : undefined;
           const bookCoverUrl = editionId && covers.get(editionId);
+          const bookAuthor = editionId && authors.get(editionId);
           return {
             year: slot.year,
             month: slot.month,
@@ -303,6 +337,7 @@ export function readSchedule(): Schedule {
             ...(slot.book_url === null ? {} : { bookUrl: slot.book_url }),
             ...(slot.book_title === null ? {} : { bookTitle: slot.book_title }),
             ...(bookCoverUrl ? { bookCoverUrl } : {}),
+            ...(bookAuthor ? { bookAuthor } : {}),
           };
         }
       ),
@@ -331,16 +366,37 @@ export function updateBookPick(
   slot: RotationSlot,
   bookUrl: string,
   bookTitle?: string,
-  bookCoverUrl?: string
+  bookCoverUrl?: string,
+  bookAuthor?: string,
+  onNewBook?: (db: DatabaseSync) => void,
 ): boolean {
   return withDataStoreTransaction((db) => {
+    const previous = db.prepare("SELECT book_url, book_title FROM rotation WHERE year = ? AND month = ?")
+      .get(slot.year, slot.month);
+    const editionId = goodreadsEditionId(bookUrl);
+    const previousAuthor = editionId && db.prepare("SELECT author FROM book_authors WHERE edition_id = ?")
+      .get(editionId)?.author;
     const result = db.prepare(
       `UPDATE rotation SET book_url = ?, book_title = ?
        WHERE year = ? AND month = ? AND member_id = ?`
     ).run(bookUrl, bookTitle ?? null, slot.year, slot.month, slot.memberId);
     if (result.changes !== 1) return false;
-    const editionId = goodreadsEditionId(bookUrl);
     if (editionId && bookCoverUrl) storeBookCover(db, editionId, bookCoverUrl);
+    if (editionId && bookAuthor) db.prepare(`
+      INSERT INTO book_authors(edition_id, author) VALUES (?, ?)
+      ON CONFLICT(edition_id) DO UPDATE SET author = excluded.author
+    `).run(editionId, bookAuthor);
+    const changedPick = previous?.book_url !== bookUrl || previous.book_title !== (bookTitle ?? null);
+    if (changedPick) reviseMeetingCalendar(db, slot.year, slot.month);
+    if (editionId && bookAuthor && previousAuthor !== bookAuthor) {
+      for (const other of db.prepare("SELECT year, month, book_url FROM rotation WHERE book_url IS NOT NULL").all()) {
+        if (changedPick && other.year === slot.year && other.month === slot.month) continue;
+        if (goodreadsEditionId(String(other.book_url)) === editionId) {
+          reviseMeetingCalendar(db, Number(other.year), Number(other.month));
+        }
+      }
+    }
+    if (previous?.book_url !== bookUrl) onNewBook?.(db);
     return true;
   });
 }

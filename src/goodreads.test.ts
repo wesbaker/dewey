@@ -76,3 +76,11 @@ describe("Goodreads books", () => {
     ]);
   });
 });
+
+it("recognizes a separately supplied author while keeping the legacy display title", () => {
+  expect(parseGoodreadsBookPage(
+    '<title>A Book by J. Doe | Goodreads</title>' +
+    '<script type="application/ld+json">{"@type":"Book","author":[{"name":"J. Doe"}]}</script>',
+    url,
+  )).toMatchObject({ title: "A Book by J. Doe", author: "J. Doe" });
+});

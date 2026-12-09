@@ -1,0 +1,73 @@
+# Dewey Meeting Planning Implementation Plan
+
+**Goal** — Let the monthly picker arrange the restaurant and time in Dewey while members vote and RSVP in Discord.
+
+**Architecture** — Keep the existing Node HTTP server, Discord gateway client, SQLite database, and Raspberry Pi deployment. Store meeting decisions and pending Discord work in the same database, and extend the current schedule and history views.
+
+**Specification** — Dewey — Meeting Planning, sections 1–14, supplied December 8, 2026. The original is attached to the project chat.
+
+## Decisions that affect implementation
+
+- Key meetings by reading year/month, separate from the date when the club actually meets. The schedule writer currently deletes and reinserts rotation and member rows. Keep stable meeting records independent of that rewrite and recheck the current assignment inside the meeting write transaction. Polls, RSVPs, and delivery records refer to the stable meeting. Reassignment refreshes picker labels and future reminders and preserves meeting decisions.
+- The existing web app has schedule rows and a book picker on one page. Add a linkable month detail at `/meetings/YYYY-MM` using the same authenticated shell and design. Carry that destination through Discord sign-in using validated local state. Keep status summaries on schedule and history rows, with upcoming confirmed meetings selected by actual event time.
+- Reuse registered Discord IDs and the configured admin ID. Match current guild Administrator access through a server-side membership and permissions check for other web administrators. Revalidate registered membership on protected routes, and give the current assigned picker access to their month. Admin historical backfill stays separate from future publication.
+- Convert local inputs with an IANA timezone to UTC at save time. Store the source timezone, reject DST gaps, and ask for the earlier or later offset at a repeated local time. Default to America/New_York, the previous confirmed meeting's local start time when available, and a 120-minute duration. Use 7:00 PM as an editable fallback when no previous time exists.
+- Discord assigns an expiration from a whole-hour duration at creation. Publish paired polls in parallel with the same configurable duration and display each poll's native closing time. Let Discord close each ballot and sync its finalized results into Dewey. A long partial publication failure requires cancelling and restarting the pair to give both ballots a full voting window. [Discord poll resource](https://docs.discord.com/developers/resources/poll)
+- Show Google addresses in an attributed, transient preview, including for a strong match. Save the Place ID when selected and retain address and map URL fields supplied independently by the picker, such as from the restaurant's own website. Keep Google result text out of SQLite, Discord, and calendar exports. This means a suggested address can appear immediately during planning and an independently supplied address is required for durable publication. Ship the public terms, privacy, and attribution required for enabled lookup. [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies)
+- Use the configured book club channel for polls and announcements. Club role mentions are limited to explicit announcement sends. Picker notices target the current picker through Discord DMs. Existing mid-month schedule reminders keep their current behavior.
+
+## Implementation sequence
+
+Each slice begins with the specified failing cases. Run the named Vitest files and confirm the expected failure before changing production code. Rerun them after the minimal implementation and after any refactor. Run the full suite and type check before integrating a slice.
+
+### 1. Persist a draft and confirm one restaurant and one time
+
+- [ ] Add `src/meetings/planning.test.ts`, `src/meetings/store.test.ts`, and month route cases in `src/web/server.test.ts`. Cover all five option shapes, duplicate choices, invalid dates and URLs, spring gaps and fall repeats, picker/admin permissions, former picker after swap, stale edit revisions, unselected book, and legacy SQLite upgrade across two initializations.
+- [ ] Add `src/meetings/planning.ts` for option validation, time conversion, and poll inference. Define structured restaurant and time options with stable IDs. Support independent options and explicit restaurant/time pairs. Keep separate draft and confirmed snapshots so a new draft leaves the existing confirmed arrangements in effect until a replacement is finalized.
+- [ ] Add `src/meetings/store.ts` with schema initialization from `src/data.ts`. Store one meeting per month, editable plan revision, last confirmed logistics, status, and timestamps. Enforce optimistic revisions and live permissions in the same transaction. Derive public status from the confirmed snapshot and current poll state.
+- [ ] Extend `src/web/server.ts`, `web/index.html`, `web/app.js`, and `web/style.css`. Add authenticated month read and same-origin write routes, an inline draft editor, and a confirmed summary. Expose only the actions already wired in each slice. Reuse current styling and device dark mode.
+
+### 2. Reuse restaurants and offer optional Places lookup
+
+- [ ] Add `src/meetings/restaurants.test.ts` and route cases for reuse from previously confirmed locations, Google disabled and failed, unique strong match and ambiguous candidates, malicious URL rejection, fresh daily budget after restart, and a saved record with a Place ID but no copied Google text.
+- [ ] Add `src/meetings/restaurants.ts` and an authenticated lookup route limited to the active picker/admin. Debounce and deduplicate requests, use Fredericksburg, Virginia by default, and record a transactional count of at most 100 upstream requests per day across restarts. Use Text Search (New) with only ID, display name, formatted address, and attributions. Those fields use Text Search Pro. The published global free cap is 5,000 requests per month, while the Dewey cap permits at most 3,100 in a 31-day month. Google Cloud also applies per-method, per-project minute quotas. [Text Search fields](https://developers.google.com/maps/documentation/places/web-service/text-search) · [Pricing](https://developers.google.com/maps/billing-and-pricing/pricing) · [Quotas](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing)
+- [ ] Keep restaurant reuse based on confirmed snapshots, with each meeting retaining its own copy of the user-supplied location. Generate Apple Maps and Google Maps search URLs with the stored name/address and honor validated picker-supplied links. Keep the manual path available alongside lookup.
+
+### 3. Publish and resolve native Discord polls
+
+- [ ] Add `src/meetings/polls.test.ts` and `src/meetings/worker.test.ts` with a fake clock, temporary SQLite, and fake Discord REST. Test 72-hour defaults, maximum ten options, per-poll voting mode, paired polls with slightly different expirations, partial publication and restart, delayed finalized counts, unique winner, ties, no votes, early close, manual override, replacement generation, and deleted polls. Assert that syncing the first ballot preserves its result and confirmation waits for the other decision.
+- [ ] Add `src/meetings/polls.ts`, `discord.ts`, and `worker.ts`. Store structured options, Discord answer/message IDs, deadline, available counts, final counts, selected outcome, and resolution source. Use validated, distinguishable Discord labels within 55 characters and keep full labels in Dewey. Single restaurant poll defaults to single-select, date/time defaults to multiselect, and combined defaults to single-select. Allow independent voting modes for paired polls and a shared duration of 1–768 hours.
+- [ ] Use the existing worker startup/cadence and SQLite lease, claim-token, retry, and alert patterns. Sync expired polls on a short tick and retry while Discord finalizes counts. Call Discord's early-close endpoint when the picker closes or replaces a ballot. Claim durable jobs transactionally with business changes, call Discord outside the transaction, and verify generation/revision again before applying the response. Store replacement polls as new generations and retain earlier results. Show unknown counts distinctly. Resolve only from Discord's finalized tally, and expose a picker decision when a ballot has no winner or its message is missing.
+- [ ] Publish an opening announcement once the ballots are available. Render Discord vote links, native closing times, and latest counts in Dewey. Confirm only once all active decisions are resolved. A post-confirmation override that changes the schedule follows the same rules as a manual edit.
+
+### 4. Announce confirmation and collect RSVPs
+
+- [ ] Add `src/meetings/rsvp.test.ts` and worker cases for confirmation during a Discord outage, retry after Discord accepts a message but before SQLite records it, stale/foreign buttons, unrecognized members, duplicate/revised votes, changed start time, and note-only edits.
+- [ ] Extend `src/index.ts` to dispatch RSVP button events through the existing gateway. Validate guild, channel, announcement message, active attendance revision, recognized Discord user, and confirmed status. Upsert one Yes/No response for the active attendance revision and acknowledge privately. Increment that revision on start-date/time changes so members can explicitly reconfirm. Persist prior responses for history.
+- [ ] Publish the month, picker, book and author when available, local time, venue and directions, public meeting notes, Dewey link, and buttons. Use the current announcement's Discord link as the RSVP entry point. Show Yes and No totals, attending names, and unresponded members on the authenticated month view. The picker can use the Yes headcount to arrange a reservation.
+- [ ] For creates, persist stable operation IDs, enforce a Discord nonce, and reconcile with an operation marker in the channel history before retrying an ambiguous send outside Discord's short nonce window. If delivery cannot be established, surface a recoverable failure to an admin. Text supplied by members carries disabled mentions; explicitly allow the configured role only for the requested announcements. [Discord message creation](https://docs.discord.com/developers/resources/message#create-message)
+
+### 5. Synchronize announcements and book changes
+
+- [ ] Extend `src/meetings/worker.test.ts` with announcement updates and cancellations, ambiguous send recovery, missing upcoming announcement, book added after confirmation, and picker reassignment. Cover both web and slash-command book saves.
+- [ ] Update both book-pick entry points through `updateBookPick` in `src/data.ts`. Persist a separate author when available without rewriting legacy title formatting. Trigger a refresh of Discord and calendar projections when a book or picker changes. On reschedule or cancellation, update the original announcement and issue one club change notice.
+
+### 6. Publish calendar subscription and individual exports
+
+- [ ] Add `src/meetings/calendar.test.ts` and HTTP cases for token rotation, stable event UID across edits, increasing sequence, cancellation, notes escaping, multibyte folding, and UTC output across DST.
+- [ ] Add `src/meetings/calendar.ts`. Serialize `VEVENT` entries with UTC start/end, stable UID per month, revision and timestamp, club/month, picker and book, location, notes, Dewey URL, and Discord announcement URL when available. Include confirmed events plus cancellation entries for previously exported events so calendar clients can remove them. Use the same UID for a cancellation and subsequent reconfirmation.
+- [ ] Add an anonymous feed with a revocable, high-entropy server-side environment token, no shared caching, and no request-path logging on the app or tunnel. Add authenticated single-meeting download and a signed-in copyable feed URL with Apple Calendar, Google Calendar, and Outlook subscription guidance. Explain that refresh timing belongs to the calendar client. [iCalendar specification](https://www.rfc-editor.org/rfc/rfc5545)
+
+### 7. Picker reminders
+
+- [ ] Use a fake clock to test the 30/14-day and 24-hour thresholds, active-poll suppression, late recovery, coalescing two poll reminders, reassigned picker, and no RSVP or nonvoter reminders.
+- [ ] Wire picker reminders into the existing scheduler. Deduplicate by month, reason, and applicable poll generation. Resolve the picker at delivery time and recheck eligibility before sending. If multiple triggers became due during downtime, combine remaining actionable items in one DM. Use local calendar days relative to the first of the assigned month for 30/14-day reminders and the actual poll closing timestamp for the 24-hour reminder.
+- Reservation tracking is deferred. The picker handles restaurant arrangements once Dewey announces the date, time, and venue. Additional book-selection reminders and book announcements can also be added later.
+
+### 8. Historical backfill, recovery, and local release checks
+
+- [ ] Extend `src/web/server.test.ts` to cover admin backfill, a month with a meeting but no book, legacy December rows, finalized and replaced poll history, and historical saves that produce no Discord sends. Add worker tests for expired leases, permanent permission failures, and concurrent saves.
+- [ ] Allow administrators to backfill month-level dates, locations, pickers where needed, and notes with no attendance inference. Show prior meeting details alongside book history and show the archived poll outcomes. Make Discord failures and recoverable operations available to administrators in Dewey.
+- Record the known December 3, 2026 meeting at 6:00 PM Eastern at Harry's Alehouse in Fredericksburg under Alan's November pick. Leave other past meetings to manual entry if needed.
+- [ ] Update `README.md`, `.env.example`, and `WORKLOG.md`. Document the existing Discord server, bot and OAuth settings, announcement channel, optional role, event/poll permissions, Google key restrictions and quota, timezone, and calendar token rotation. Preserve the PM2 and Cloudflare Tunnel setup.
+- [ ] Run `npx tsc --noEmit`, `npm test`, and `npm run build`. Test planning with mocked Discord and Google against disposable SQLite. Exercise all option modes, reschedule/reconfirm, cancellation, token rotation, historical imports, dark mode, and a restart after an ambiguous Discord delivery. Validate native Discord behavior in a development guild if one is configured. Real club test announcements require explicit authorization.

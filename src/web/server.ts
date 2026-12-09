@@ -1,3 +1,10 @@
+import { timingSafeEqual } from "node:crypto";
+import { calendar } from "../meetings/calendar.js";
+import { MeetingError, monthKey, object, parseMonth, parsePlan, planPolls } from "../meetings/planning.js";
+import { searchRestaurants } from "../meetings/restaurants.js";
+import { listMeetings, queueBookPick, saveMeeting, updateMeeting, type Meeting } from "../meetings/store.js";
+import { meetingContext } from "../meetings/worker.js";
+import { meetingSummary, meetingView } from "./meetings.js";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readSchedule, updateBookPick } from "../data.js";
@@ -24,7 +31,7 @@ function redirect(res: ServerResponse, location: string): void {
   res.end();
 }
 
-async function readPick(req: IncomingMessage): Promise<{ url: string; year: number; month: number }> {
+async function readJson(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<unknown> {
   if (req.headers["content-type"]?.split(";")[0] !== "application/json") {
     throw new RequestError(415, "Expected a JSON request.");
   }
@@ -32,18 +39,22 @@ async function readPick(req: IncomingMessage): Promise<{ url: string; year: numb
   let length = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
-    if (length > MAX_BODY_BYTES) {
+    if (length > limit) {
       req.resume();
       throw new RequestError(413, "The request is too large.");
     }
     chunks.push(chunk);
   }
-  let body;
+
   try {
-    body = JSON.parse(Buffer.concat(chunks).toString());
+    return JSON.parse(Buffer.concat(chunks).toString());
   } catch {
     throw new RequestError(400, "Invalid request.");
   }
+}
+
+async function readPick(req: IncomingMessage): Promise<{ url: string; year: number; month: number }> {
+  const body = await readJson(req) as { url?: unknown; year: number; month: number } | undefined;
   const url = typeof body?.url === "string" && goodreadsBookUrl(body.url);
   if (!url || !Number.isInteger(body.year) || !Number.isInteger(body.month)) {
     throw new RequestError(400, "Choose a month and enter a Goodreads book link.");
@@ -51,12 +62,13 @@ async function readPick(req: IncomingMessage): Promise<{ url: string; year: numb
   return { url, year: body.year, month: body.month };
 }
 
-export function bookClubView(schedule: Schedule, memberId: string, now = currentYearMonth()) {
+export function bookClubView(schedule: Schedule, memberId: string, now = currentYearMonth(), meetings: Meeting[] = []) {
   const members = new Map(schedule.members.map((member) => [member.discordId, member.name]));
   const slots = schedule.rotation.filter((slot) =>
     isActiveMonth(slot.month) || (slot.month === 12 && compareSlots(slot, now) < 0)
   ).sort(compareSlots);
   const editSlots = getUpcomingMemberSlots(slots, memberId, now);
+  const meetingByMonth = new Map(meetings.map(meeting => [monthKey(meeting), meetingSummary(meeting)]));
   const rows = slots.map((slot) => ({
     year: slot.year,
     month: slot.month,
@@ -64,13 +76,16 @@ export function bookClubView(schedule: Schedule, memberId: string, now = current
     bookUrl: slot.bookUrl && goodreadsBookUrl(slot.bookUrl),
     bookTitle: slot.bookTitle,
     bookCoverUrl: slot.bookCoverUrl,
+    bookAuthor: slot.bookAuthor,
     hasPick: Boolean(slot.bookUrl || slot.bookTitle),
     canEdit: editSlots.includes(slot),
+    meeting: meetingByMonth.get(monthKey(slot)),
   }));
   return {
     name: members.get(memberId),
     upcoming: rows.filter((slot) => compareSlots(slot, now) >= 0),
-    history: rows.filter((slot) => slot.hasPick && compareSlots(slot, now) < 0).reverse(),
+    history: rows.filter((slot) => (slot.hasPick || slot.meeting?.start || slot.meeting?.status === "Cancelled") &&
+      compareSlots(slot, now) < 0).reverse(),
   };
 }
 
@@ -79,6 +94,9 @@ export function createWebServer(config: WebConfig) {
   const assets = new Map([
     ["/", ["index.html", "text/html"]],
     ["/app.js", ["app.js", "text/javascript"]],
+    ["/book-pick.js", ["book-pick.js", "text/javascript"]],
+    ["/meetings.js", ["meetings.js", "text/javascript"]],
+    ["/terms", ["terms.html", "text/html"]],
     ["/style.css", ["style.css", "text/css"]],
     ["/fonts/cormorant-garamond-latin.e027321a.woff2", ["fonts/cormorant-garamond-latin.e027321a.woff2", "font/woff2", "public, max-age=31536000, immutable"]],
     ["/icon.svg", ["icon.svg", "image/svg+xml"]],
@@ -103,7 +121,8 @@ export function createWebServer(config: WebConfig) {
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end("ok");
       return;
     }
-    const asset = assets.get(path);
+    const monthPage = parseMonth(path.startsWith("/meetings/") ? path.slice(10) : "");
+    const asset = assets.get(path) ?? (monthPage ? assets.get("/") : undefined);
     if ((method === "GET" || method === "HEAD") && asset) {
       const [filename, contentType, cacheControl] = asset;
       if (cacheControl) res.setHeader("Cache-Control", cacheControl);
@@ -113,7 +132,10 @@ export function createWebServer(config: WebConfig) {
       return;
     }
 
-    if (method === "GET" && path === "/auth/discord") return redirect(res, auth.login(res));
+    if (method === "GET" && path === "/auth/discord") {
+      const target = url.searchParams.get("month") ?? "";
+      return redirect(res, auth.login(res, parseMonth(target) ? target : undefined));
+    }
     if (method === "GET" && path === "/auth/discord/callback") {
       let memberId;
       try {
@@ -127,13 +149,32 @@ export function createWebServer(config: WebConfig) {
         return redirect(res, "/?login=member");
       }
       auth.start(req, res, memberId);
-      return redirect(res, "/");
+      return redirect(res, auth.takeReturn(req, res));
     }
     if (method === "POST" && path === "/auth/logout") {
       auth.logout(req, res);
       res.writeHead(204).end();
       return;
     }
+
+    function ics(schedule: Schedule, meetings: Meeting[], filename: string, download = false) {
+      const data = calendar(meetings.map(meeting => {
+        const context = meetingContext(schedule, meeting);
+        return { meeting, picker: context.picker, bookTitle: context.title, bookAuthor: context.author };
+      }), config);
+      res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8",
+        "Content-Disposition": (download ? "attachment" : "inline") + '; filename="' + filename + '.ics"' });
+      res.end(method === "HEAD" ? undefined : data);
+    }
+    const feed = /^\/calendar\/([\w-]{32,128})\.ics$/.exec(path);
+    if ((method === "GET" || method === "HEAD") && feed && config.calendarToken) {
+      const supplied = Buffer.from(feed[1]);
+      const expected = Buffer.from(config.calendarToken);
+      if (supplied.length === expected.length && timingSafeEqual(supplied, expected)) {
+        return ics(readSchedule(), listMeetings(), "dewey-book-club");
+      }
+    }
+    if (path.startsWith("/calendar/")) throw new RequestError(404, "Calendar not found.");
 
     const memberId = auth.memberId(req);
     if (!memberId) throw new RequestError(401, "Sign in with Discord to continue.");
@@ -142,8 +183,51 @@ export function createWebServer(config: WebConfig) {
       throw new RequestError(403, "This Discord account is not on Dewey’s member list.");
     }
 
-    if (method === "GET" && path === "/api/club") {
-      return sendJson(res, 200, bookClubView(schedule, memberId));
+    const isAdministrator = async () => memberId === process.env.ADMIN_DISCORD_ID || !!await config.isAdmin?.(memberId);
+
+    function clubResponse(currentSchedule: Schedule) {
+      const view = bookClubView(currentSchedule, memberId!, currentYearMonth(), listMeetings());
+      const calendarUrl = config.calendarToken ? new URL("/calendar/" + config.calendarToken + ".ics", config.baseUrl).href : undefined;
+      return sendJson(res, 200, { ...view, calendarUrl });
+    }
+    if (method === "GET" && path === "/api/club") return clubResponse(schedule);
+
+    const monthRoute = /^\/api\/meetings\/(20\d\d-\d\d)(\.ics|\/restaurants)?$/.exec(path);
+    const month = monthRoute && parseMonth(monthRoute[1]);
+    if (month && monthRoute) {
+      const slot = schedule.rotation.find(slot => compareSlots(slot, month) === 0);
+      if (!slot) throw new RequestError(404, "This month has no assignment.");
+      const admin = await isAdministrator();
+      const view = () => meetingView(config, schedule, listMeetings(), month, memberId, admin);
+      if (method === "GET" && monthRoute[2] === ".ics") {
+        const meeting = listMeetings().find(meeting => compareSlots(meeting, month) === 0);
+        if (!meeting?.confirmed || meeting.cancelled) throw new RequestError(404, "This meeting is not available to download.");
+        return ics(schedule, [meeting], "dewey-" + monthKey(month), true);
+      }
+      if (method === "GET" && monthRoute[2] === "/restaurants") {
+        if (!view()?.canManage) throw new RequestError(403, "Only the picker or an administrator can look up restaurants.");
+        const apiKey = process.env.GOOGLE_PLACES_API_KEY?.trim();
+        if (!apiKey) throw new RequestError(404, "Restaurant lookup is disabled.");
+        return sendJson(res, 200, await searchRestaurants(url.searchParams.get("q") ?? "", {
+          apiKey, area: process.env.MEETING_RESTAURANT_AREA?.trim() || "Fredericksburg, Virginia",
+        }));
+      }
+      if (method === "GET" && !monthRoute[2]) return sendJson(res, 200, view());
+      if (method === "POST" && !monthRoute[2]) {
+        if (!view()?.canManage) throw new RequestError(403, "Only the picker or an administrator can manage this meeting.");
+        const body = object(await readJson(req, 32_768));
+        if (typeof body.revision !== "number" || !Number.isInteger(body.revision) || body.revision < 0) {
+          throw new RequestError(400, "Include the current meeting revision.");
+        }
+        const actor = { id: memberId, admin };
+        if (body.action === "draft" || body.action === "publish" || body.action === "backfill") {
+          if (body.action === "publish" && !config.meetingChannelId && planPolls(parsePlan(body.plan)).length) {
+            throw new RequestError(409, "Configure the book club Discord channel to open voting.");
+          }
+          saveMeeting(month, actor, body.revision, body.action, body.plan);
+        } else updateMeeting(month, actor, body.revision, body);
+        return sendJson(res, 200, view());
+      }
     }
 
     if (method === "GET" && path === "/api/books/search") {
@@ -173,10 +257,13 @@ export function createWebServer(config: WebConfig) {
         .find((candidate) => compareSlots(candidate, pick) === 0);
       if (!slot) throw new RequestError(403, "You can only change your current or upcoming assignments.");
       const book = await getGoodreadsBook(pick.url);
-      if (compareSlots(slot, currentYearMonth()) < 0 || !updateBookPick(slot, pick.url, book?.title, book?.cover)) {
+      if (compareSlots(slot, currentYearMonth()) < 0 || !updateBookPick(
+        slot, pick.url, book?.title, book?.cover, book?.author,
+        config.meetingChannelId ? db => queueBookPick(db, slot, pick.url) : undefined,
+      )) {
         throw new RequestError(409, "That assignment changed. Refresh the schedule and try again.");
       }
-      return sendJson(res, 200, bookClubView(readSchedule(), memberId));
+      return clubResponse(readSchedule());
     }
 
     throw new RequestError(404, "Page not found.");
@@ -188,18 +275,18 @@ export function createWebServer(config: WebConfig) {
         res.destroy();
         return;
       }
-      if (error instanceof RequestError) return sendJson(res, error.status, { error: error.message });
+      if (error instanceof RequestError || error instanceof MeetingError) return sendJson(res, error.status, { error: error.message });
       console.error("[dewey web]", error);
       sendJson(res, 500, { error: "Dewey could not complete the request. Try again." });
     });
   });
 }
 
-export function startWebServer(applicationId: string): void {
+export function startWebServer(applicationId: string, meetingConfig: Partial<WebConfig> = {}): void {
   try {
     const config = webConfig(applicationId);
     if (!config) return;
-    const server = createWebServer(config);
+    const server = createWebServer({ ...config, ...meetingConfig });
     server.on("error", (error) => console.error("[dewey web] Could not start:", error.message));
     server.listen(config.port, "127.0.0.1", () => {
       console.log(`[dewey web] Listening on 127.0.0.1:${config.port}`);

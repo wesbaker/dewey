@@ -3,6 +3,7 @@ import {
   Client,
   Collection,
   GatewayIntentBits,
+  MessageFlags,
   REST,
   Routes,
 } from "discord.js";
@@ -12,6 +13,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Command } from "./types.js";
 import { config } from "./config.js";
 import { startWebServer } from "./web/server.js";
+import { webConfig } from "./web/auth.js";
+import { discordMeetings } from "./meetings/discord.js";
+import { applyDiscordRsvp } from "./meetings/interactions.js";
+import { MeetingError } from "./meetings/planning.js";
+import { runMeetingWorker } from "./meetings/worker.js";
 import { initializeDataStore } from "./data.js";
 import { initScheduler, runDueNotifications } from "./scheduler.js";
 
@@ -47,16 +53,75 @@ console.log(`[dewey] Registered ${commandData.length} slash commands`);
 // Create the bot client (only needs Guilds intent for slash commands)
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
+const meetingChannel = process.env.MEETING_CHANNEL_ID?.trim();
+const memberRole = process.env.MEETING_MEMBER_ROLE_ID?.trim();
+const calendarToken = process.env.MEETING_CALENDAR_TOKEN?.trim();
+
 client.once("clientReady", () => {
   console.log(`[dewey] Online as ${client.user?.tag}`);
   initScheduler(client);
-  startWebServer(config.applicationId);
+  startWebServer(config.applicationId, {
+    guildId: config.serverId, meetingChannelId: meetingChannel,
+    calendarToken: calendarToken && /^[\w-]{32,128}$/.test(calendarToken) ? calendarToken : undefined,
+    isAdmin: async (id) => {
+      try {
+        const guild = await client.guilds.fetch(config.serverId);
+        return (await guild.members.fetch({ user: id, force: true })).permissions.has("Administrator");
+      } catch (error) {
+        if (!(typeof error === "object" && error && "status" in error && error.status === 404)) {
+          console.error("[dewey meeting] Could not verify Discord permissions:", error);
+        }
+        return false;
+      }
+    },
+  });
+  if (calendarToken && !/^[\w-]{32,128}$/.test(calendarToken)) {
+    console.error("[dewey meeting] MEETING_CALENDAR_TOKEN must contain 32–128 URL-safe characters.");
+  }
+  if (meetingChannel) {
+    try {
+      const web = webConfig(config.applicationId);
+      if (!web) throw new Error("The meeting worker requires WEB_PUBLIC_URL.");
+      const discord = discordMeetings(rest, {
+        guild: config.serverId, channel: meetingChannel, role: memberRole,
+        bot: client.user!.id, baseUrl: web.baseUrl,
+      });
+      let running = false;
+      const tick = async () => {
+        if (running) return;
+        running = true;
+        try { await runMeetingWorker(discord); }
+        catch (error) { console.error("[dewey meeting] Worker failed:", error); }
+        finally { running = false; }
+      };
+      void tick();
+      setInterval(() => void tick(), 15_000).unref();
+    } catch (error) {
+      console.error("[dewey meeting] Could not start worker:", error);
+    }
+  }
   void runDueNotifications(client).catch((error) => {
     console.error("[scheduler] startup worker failed:", error);
   });
 });
 
 client.on("interactionCreate", async (interaction) => {
+  if (interaction.isButton() && interaction.customId.startsWith("dewey-rsvp:")) {
+    let content: string;
+    try {
+      content = applyDiscordRsvp({
+        customId: interaction.customId, guildId: interaction.guildId, channelId: interaction.channelId,
+        messageId: interaction.message.id, userId: interaction.user.id,
+      }, { guild: config.serverId, channel: meetingChannel });
+    } catch (error) {
+      if (!(error instanceof MeetingError)) console.error("[dewey meeting] RSVP failed:", error);
+      content = error instanceof MeetingError ? error.message : "Dewey could not save your RSVP. Try again.";
+    }
+    await interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(error => {
+      console.error("[dewey meeting] RSVP reply failed:", error);
+    });
+    return;
+  }
   if (!interaction.isChatInputCommand()) return;
 
   const command = commands.get(interaction.commandName);
