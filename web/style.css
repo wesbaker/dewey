@@ -63,6 +63,11 @@ p { margin: 0 0 1rem; }
 .welcome p { color: var(--muted); font-size: 1.1rem; margin-bottom: 1.6rem; }
 .welcome .error { margin-top: 1rem; }
 section { scroll-margin-top: 1rem; }
+.schedule-title { display: flex; align-items: center; gap: .65rem; margin-block-end: 1.1rem; }
+.schedule-title h1 { margin: 0; }
+#calendar-shortcut { display: grid; flex: none; place-items: center; width: 2.45rem; height: 2.45rem; border-radius: .35rem; }
+#calendar-shortcut:hover { background: var(--panel); }
+#calendar-shortcut svg { width: 1.45rem; height: 1.45rem; }
 #history { margin-top: 3.5rem; }
 .book-list, .results { list-style: none; padding: 0; margin: 0; }
 .book-list { border-top: 2px solid var(--green); }

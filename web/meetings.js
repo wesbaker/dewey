@@ -75,7 +75,9 @@ export function matchingRestaurants(places, query) {
     Number(normalizeRestaurant(a.name).startsWith(normalized)));
 }
 
-function optionList(parent, { heading, addLabel, removeLabel, initial, render, changed, newOption = () => ({}) }) {
+function optionList(parent, {
+  heading, addLabel, removeLabel, initial, render, changed, newOption = () => ({}), maxOptions = 10,
+}) {
   const group = el("section", undefined, "planner-list");
   const title = el("h3", heading, "planner-list-title");
   const entries = el("div", undefined, "planner-options");
@@ -84,9 +86,10 @@ function optionList(parent, { heading, addLabel, removeLabel, initial, render, c
   append.className = "planner-add";
 
   function update() {
-    append.hidden = items.length >= 10;
+    append.hidden = items.length >= maxOptions;
     items.forEach((item, index) => {
-      item.editor.label(index + 1);
+      if (maxOptions === 1) item.editor.control.setAttribute("aria-label", heading);
+      else item.editor.label(index + 1);
       item.remove.hidden = items.length === 1;
       item.remove.setAttribute("aria-label", removeLabel + " " + (index + 1));
     });
@@ -105,15 +108,16 @@ function optionList(parent, { heading, addLabel, removeLabel, initial, render, c
     }) };
     item.remove.className = "planner-remove";
     items.push(item);
-    row.append(item.remove);
+    if (maxOptions > 1) row.append(item.remove);
     entries.append(row);
     update();
     if (focus) editor.control.focus();
   }
 
-  group.append(title, entries, append);
+  group.append(title, entries);
+  if (maxOptions > 1) group.append(append);
   parent.append(group);
-  (initial.length ? initial : [{}]).forEach(value => add(value));
+  (initial.length ? initial.slice(0, maxOptions) : [{}]).forEach(value => add(value));
   return () => items.map(item => item.editor.value());
 }
 
@@ -302,11 +306,13 @@ function editor(parent, view, api, save) {
   const groups = el("div", undefined, "planner-groups");
   const previousTimes = plan.combinations?.length ? plan.combinations.map(item => item.time) : plan.times ?? [];
   const sharedTime = previousTimes[0]?.local.split("T")[1] ?? view.defaultTime;
-  if (plan.combinations?.length) {
+  if (plan.combinations?.length && !view.historicalOnly) {
     form.append(el("p", "Review these restaurant and time options before opening a new vote."));
   }
   restaurants = optionList(groups, {
-    heading: "Restaurants", addLabel: "Add restaurant", removeLabel: "Remove restaurant",
+    heading: view.historicalOnly ? "Restaurant" : "Restaurants",
+    maxOptions: view.historicalOnly ? 1 : undefined,
+    addLabel: "Add restaurant", removeLabel: "Remove restaurant",
     initial: plan.combinations?.length
       ? unique(plan.combinations.map(item => item.restaurant), item => JSON.stringify(item))
       : plan.restaurants ?? [],
@@ -317,7 +323,9 @@ function editor(parent, view, api, save) {
   const clock = input(timeGroup, "Meeting time", "time", sharedTime);
   clock.required = true;
   dates = optionList(dateGroup, {
-    heading: "Dates", addLabel: "Add date", removeLabel: "Remove date",
+    heading: view.historicalOnly ? "Date" : "Dates",
+    maxOptions: view.historicalOnly ? 1 : undefined,
+    addLabel: "Add date", removeLabel: "Remove date",
     initial: unique(previousTimes, item => item.local.split("T")[0]),
     newOption: options => {
       const day = suggestedDate(options);
