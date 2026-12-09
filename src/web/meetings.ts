@@ -48,8 +48,7 @@ export function meetingView(config: WebConfig, schedule: Schedule, meetings: Mee
     meeting: {
       revision: meeting.revision, confirmed: meeting.confirmed, cancelled: meeting.cancelled, historical: meeting.historical,
       polls: meeting.polls.map(decoratePoll), archivedPolls: meeting.archivedPolls.map(decoratePoll),
-      ...(canManage && { plan: meeting.plan, reservationNotes: meeting.reservationNotes }),
-      reservation: meeting.reservation,
+      ...(canManage && { plan: meeting.plan }),
     },
     location: meeting.confirmed && directions(meeting.confirmed.restaurant),
     announcement: discordLink(config, meeting.announcementId),

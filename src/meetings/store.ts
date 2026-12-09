@@ -2,13 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { withDataStore, withDataStoreTransaction } from "../data.js";
 import { compareSlots, isActiveMonth } from "../types.js";
 import {
-  DEFAULT_ZONE, field, localTime, MeetingError, monthKey, object, parseMonth, parsePlan, planPolls,
+  DEFAULT_ZONE, localTime, MeetingError, monthKey, object, parseMonth, parsePlan, planPolls,
   type Month, type Plan, type PollDefinition, type Restaurant,
 } from "./planning.js";
 
 export type Actor = { id: string; admin: boolean };
 export type Rsvp = "yes" | "no";
-export type Reservation = "not-needed" | "needed" | "reserved";
 export type Confirmed = { restaurant: Restaurant; start: string; duration: number; zone: string; notes: string };
 export type Poll = PollDefinition & {
   id: string;
@@ -34,8 +33,6 @@ export type Meeting = Month & {
   plan?: Plan;
   votingPlan?: Plan;
   confirmed?: Confirmed;
-  reservation: Reservation;
-  reservationNotes: string;
   polls: Poll[];
   archivedPolls: Poll[];
   announcementId?: string;
@@ -50,7 +47,7 @@ export type Meeting = Month & {
 export function emptyMeeting(month: Month): Meeting {
   return {
     ...month, revision: 0, generation: 0, calendarRevision: 0, attendanceRevision: 0,
-    cancelled: false, polls: [], archivedPolls: [], reservation: "not-needed", reservationNotes: "", responses: {},
+    cancelled: false, polls: [], archivedPolls: [], responses: {},
   };
 }
 
@@ -263,13 +260,6 @@ export function updateMeeting(month: Month, actor: Actor, revision: number, inpu
       }
       meeting.cancelled = true;
       meeting.updatedAt = now.toISOString();
-    } else if (row.action === "reservation") {
-      const status = row.status;
-      if (status !== "not-needed" && status !== "needed" && status !== "reserved") {
-        throw new MeetingError("Choose a reservation status.");
-      }
-      meeting.reservation = status;
-      meeting.reservationNotes = field(row.notes, 600);
     } else if (row.action === "cancel-polls") {
       retirePolls(meeting);
     } else if (row.action === "close" || row.action === "resolve") {

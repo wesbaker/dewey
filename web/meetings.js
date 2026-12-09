@@ -357,16 +357,6 @@ export function meetingPage(container, view, api) {
   }
   if (view.canManage) {
     editor(container, view, api, save);
-    const reservation = el("section", undefined, "meeting-form");
-    reservation.append(el("h2", "Reservation"));
-    const status = dropdown(reservation, "Reservation status", [
-      ["not-needed", "Not needed"], ["needed", "Needed"], ["reserved", "Reserved"],
-    ], view.meeting.reservation);
-    const notes = input(reservation, "Private reservation notes (optional)", "textarea", view.meeting.reservationNotes);
-    notes.maxLength = 600;
-    if (view.rsvp) reservation.append(el("p", "Reservation headcount: " + view.rsvp.yes));
-    reservation.append(button("Save reservation", () => save({ action: "reservation", status: status.value, notes: notes.value })));
-    container.append(reservation);
     if (view.meeting.polls.some(poll => poll.state !== "resolved")) {
       container.append(button("Cancel voting", () => {
         if (window.confirm("Cancel the active polls?")) save({ action: "cancel-polls" });

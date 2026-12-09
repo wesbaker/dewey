@@ -2,6 +2,8 @@
 
 ## 2026-12-08
 
+- Deferred reservation tracking and kept the affirmative RSVP count available to the picker.
+- Prepared a single historical import for Alan's November pick, which met December 3 at 6:00 PM at Harry's Alehouse in Fredericksburg.
 - Implemented meeting planning, native Discord voting and events, editable RSVP responses, reservation tracking, picker reminders, and a revocable calendar feed.
 - Extended the existing schedule and dark-mode styles with monthly meeting details and administrator backfill.
 

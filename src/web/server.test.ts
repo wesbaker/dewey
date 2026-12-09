@@ -162,6 +162,11 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   });
   expect(meeting.status).toBe(200);
   expect(JSON.parse(meeting.body).meeting.confirmed.restaurant.name).toBe("Diner");
+  expect(JSON.parse(meeting.body).meeting).not.toHaveProperty("reservation");
+  expect(JSON.parse(meeting.body).rsvp).toMatchObject({ yes: 0, no: 0 });
+  expect((await request(meetingRoute, {
+    ...meetingOptions, body: { action: "reservation", revision: 1, status: "needed" },
+  })).status).toBe(400);
   expect(JSON.parse((await request("/api/club", { cookie })).body).upcoming)
     .toContainEqual(expect.objectContaining({ meeting: expect.objectContaining({ status: "Confirmed" }) }));
   const downloaded = await request(meetingRoute + ".ics", { cookie });

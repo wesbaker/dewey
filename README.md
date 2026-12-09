@@ -115,12 +115,16 @@ the restaurant. Paired polls share a duration and close on their Discord timers.
 Dewey syncs finalized tallies and asks the picker to decide ties and empty polls.
 
 Once confirmed, Dewey announces the meeting and creates a Discord event.
-Members use **Yes** or **No** on the announcement to RSVP. The picker can see
-the affirmative headcount and set the reservation status on the month page.
+Members use **Yes** or **No** on the announcement to RSVP. The picker uses
+the Yes headcount on the month page to make any restaurant arrangements.
 A change to the start date or time opens a fresh round of RSVPs. Dewey sends
-planning and reservation reminders to the picker and uses Discord's event
-notifications for upcoming meetings. Administrators can add earlier meetings
-from **Past picks**.
+planning reminders to the picker and uses Discord's event notifications for
+upcoming meetings. Administrators can add earlier meetings from **Past picks**.
+
+To record the known December 3, 2026 meetup at 6:00 PM at Harry's Alehouse in
+Fredericksburg, run `node --env-file-if-exists=.env dist/scripts/record-november-2026-meeting.js`
+from the deployed checkout after building. It records the meeting under Alan's
+November pick and skips the month if it already has a meeting.
 
 ### Meeting integration settings
 

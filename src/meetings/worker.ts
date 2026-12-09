@@ -134,15 +134,6 @@ async function pickerNotices(discord: MeetingDiscord, meeting: Meeting, context:
       Date.parse(p.closesAt) - now.getTime() <= 86_400_000 && !expire(p.closesAt, now))) {
     tasks.push({ key: "poll-24-" + meeting.generation, text: "Voting closes within 24 hours." });
   }
-  if (meeting.confirmed && meeting.reservation === "needed" && !expire(meeting.confirmed.start, now)) {
-    const days = dayNumber(new Date(meeting.confirmed.start), meeting.confirmed.zone) -
-      dayNumber(now, meeting.confirmed.zone);
-    if (days <= 3) {
-      const headcount = Object.values(meeting.responses).filter(response => response === "yes").length;
-      tasks.push({ key: "reservation-" + meeting.attendanceRevision,
-        text: "A reservation is still needed. Current Yes RSVPs: " + headcount + "." });
-    }
-  }
   if (!tasks.length) return;
   // The individual keys prevent a later pass from repeating a previously
   // delivered item when another reminder becomes due.

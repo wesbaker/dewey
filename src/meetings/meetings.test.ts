@@ -346,7 +346,28 @@ it("directs planning reminders to the current picker and suppresses the unschedu
 
 it("keeps picker controls available when the actual meeting is in a later month than the assignment", () => {
   const first = saveMeeting(month, picker, 0, "publish", { ...plan, times: [{ local: "2027-02-05T19:00" }] }, now);
-  const updated = updateMeeting(month, picker, first.revision, { action: "reservation", status: "needed" },
-    new Date("2027-02-02T15:00:00Z"));
-  expect(updated.reservation).toBe("needed");
+  const updated = saveMeeting(month, picker, first.revision, "publish", {
+    ...plan, times: [{ local: "2027-02-05T19:00" }], notes: "Bring your book.",
+  }, new Date("2027-02-02T15:00:00Z"));
+  expect(updated.confirmed?.notes).toBe("Bring your book.");
+});
+
+it("imports only Alan's November 2026 meeting and keeps an existing entry on reruns", async () => {
+  const { recordNovember2026Meeting } = await import("../scripts/record-november-2026-meeting.js");
+  const november = { year: 2026, month: 11 };
+  expect(recordNovember2026Meeting(now)).toBe("assignment-mismatch");
+  writeSchedule({
+    members: [{ discordId: "111", name: "Alan" }],
+    rotation: [{ ...november, memberId: "111", pin: false, bookTitle: "Alan's Book" }],
+    exclusions: [],
+  });
+  expect(recordNovember2026Meeting(now)).toBe("added");
+  const saved = getMeeting(november);
+  expect(saved).toMatchObject({
+    historical: true, responses: {}, polls: [],
+    confirmed: { start: "2026-12-03T23:00:00.000Z", zone: "America/New_York",
+      restaurant: { name: "Harry's Alehouse" } },
+  });
+  expect(recordNovember2026Meeting(now)).toBe("existing-meeting");
+  expect(getMeeting(november)).toEqual(saved);
 });
