@@ -1,3 +1,5 @@
+import { monthBook } from "./book-pick.js";
+
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -389,11 +391,11 @@ function renderPoll(parent, poll, view, save) {
   parent.append(block);
 }
 
-export function meetingPage(container, view, api) {
+export function meetingPage(container, view, api, bookSection = monthBook(view, api)) {
   const heading = el("h1", new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" })
     .format(new Date(view.year, view.month - 1, 1)));
   heading.id = "meeting-title";
-  const feedback = el("p");
+  const feedback = el("p", undefined, "meeting-feedback");
   feedback.setAttribute("role", "status");
   const save = async (data) => {
     const formButtons = [...container.querySelectorAll("button:not(:disabled)")];
@@ -403,8 +405,8 @@ export function meetingPage(container, view, api) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...data, revision: view.meeting.revision }),
       });
-      meetingPage(container, next, api);
-      const result = container.querySelector("[role=status]");
+      meetingPage(container, next, api, next.canPickBook === view.canPickBook ? bookSection : undefined);
+      const result = container.querySelector(".meeting-feedback");
       result.textContent = "Saved.";
     } catch (error) {
       feedback.textContent = error.message;
@@ -419,24 +421,8 @@ export function meetingPage(container, view, api) {
   arrow.setAttribute("aria-hidden", "true");
   back.append(arrow, el("span", "Back to schedule", "meeting-back-label"));
   breadcrumb.append(back);
-  container.replaceChildren(breadcrumb, heading,
-    el("p", view.picker ? "Picker: " + view.picker : ""), el("p", view.status, "meeting-status"), feedback);
-  if (view.book) {
-    const row = el("div", undefined, "meeting-book");
-    if (view.book.cover) {
-      const cover = el("img");
-      cover.src = view.book.cover;
-      cover.alt = "";
-      cover.width = 42;
-      cover.height = 63;
-      cover.addEventListener("error", () => cover.remove(), { once: true });
-      row.append(cover);
-    }
-    if (view.book.url) row.append(link(view.book.title || "Goodreads", view.book.url));
-    else row.append(el("span", view.book.title));
-    if (view.book.author) row.append(el("span", view.book.author));
-    container.append(row);
-  }
+  container.replaceChildren(breadcrumb, heading, el("p", view.picker ? "Picker: " + view.picker : ""),
+    bookSection, el("p", view.status, "meeting-status"), feedback);
   const confirmed = view.meeting.confirmed;
   if (confirmed) {
     const block = el("section", undefined, "meeting-details");

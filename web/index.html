@@ -18,7 +18,6 @@
       <a class="wordmark" href="/">Dewey</a>
       <nav id="navigation" aria-label="Book club" hidden>
         <a href="/#schedule">Schedule</a>
-        <a href="/#pick">Your pick</a>
         <a href="/#history">Past picks</a>
       </nav>
       <form id="account" hidden>
@@ -41,44 +40,10 @@
 
     <section id="meeting" hidden aria-labelledby="meeting-title"></section>
     <div id="club" hidden>
-      <div class="dashboard">
-        <section id="schedule" aria-labelledby="schedule-heading">
-          <h1 id="schedule-heading">Upcoming schedule</h1>
-          <ol id="upcoming" class="book-list"></ol>
-        </section>
-
-        <section id="pick" class="pick" aria-labelledby="pick-heading">
-          <h2 id="pick-heading">Your pick</h2>
-          <p id="no-slot" hidden>You don’t have a current or upcoming assignment.</p>
-          <div id="editor" hidden>
-            <label for="slot">Reading month</label>
-            <select id="slot"></select>
-
-            <form id="search">
-              <label for="title">Find a book on Goodreads</label>
-              <div class="input-row">
-                <input id="title" type="search" placeholder="Book title" minlength="2" maxlength="150" required>
-                <button type="submit">Search</button>
-              </div>
-            </form>
-            <ul id="results" class="results" aria-label="Goodreads search results" hidden></ul>
-
-            <form id="paste">
-              <label for="link">Or paste a Goodreads link</label>
-              <div class="input-row">
-                <input id="link" type="url" maxlength="2048" placeholder="https://www.goodreads.com/book/show/…" required>
-                <button type="submit">Preview</button>
-              </div>
-            </form>
-
-            <p id="pick-status" role="status" hidden></p>
-            <div id="selection" class="selection" hidden>
-              <div id="preview"></div>
-              <button id="save" class="primary" type="button">Save pick</button>
-            </div>
-          </div>
-        </section>
-      </div>
+      <section id="schedule" aria-labelledby="schedule-heading">
+        <h1 id="schedule-heading">Upcoming schedule</h1>
+        <ol id="upcoming" class="book-list"></ol>
+      </section>
 
       <section id="history" aria-labelledby="history-heading">
         <h2 id="history-heading">Past picks</h2>
@@ -96,5 +61,29 @@
       </section>
     </div>
   </main>
+<template id="book-picker-template">
+  <div id="book-editor" hidden>
+    <form id="search">
+      <label for="title">Find a book on Goodreads</label>
+      <div class="input-row">
+        <input id="title" type="search" placeholder="Book title" minlength="2" maxlength="150" required>
+        <button type="submit">Search</button>
+      </div>
+    </form>
+    <ul id="results" class="results" aria-label="Goodreads search results" hidden></ul>
+    <form id="paste">
+      <label for="link">Or paste a Goodreads link</label>
+      <div class="input-row">
+        <input id="link" type="url" maxlength="2048" placeholder="https://www.goodreads.com/book/show/…" required>
+        <button type="submit">Preview</button>
+      </div>
+    </form>
+    <div id="selection" class="selection" hidden>
+      <div id="preview"></div>
+      <button id="save" class="primary" type="button">Save pick</button>
+    </div>
+    <button id="cancel-book-change" type="button" class="quiet" hidden>Cancel</button>
+  </div>
+</template>
 </body>
 </html>

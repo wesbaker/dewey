@@ -76,6 +76,7 @@ export function bookClubView(schedule: Schedule, memberId: string, now = current
     bookUrl: slot.bookUrl && goodreadsBookUrl(slot.bookUrl),
     bookTitle: slot.bookTitle,
     bookCoverUrl: slot.bookCoverUrl,
+    bookAuthor: slot.bookAuthor,
     hasPick: Boolean(slot.bookUrl || slot.bookTitle),
     canEdit: editSlots.includes(slot),
     meeting: meetingByMonth.get(monthKey(slot)),
@@ -93,6 +94,7 @@ export function createWebServer(config: WebConfig) {
   const assets = new Map([
     ["/", ["index.html", "text/html"]],
     ["/app.js", ["app.js", "text/javascript"]],
+    ["/book-pick.js", ["book-pick.js", "text/javascript"]],
     ["/meetings.js", ["meetings.js", "text/javascript"]],
     ["/terms", ["terms.html", "text/html"]],
     ["/style.css", ["style.css", "text/css"]],

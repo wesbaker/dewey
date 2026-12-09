@@ -1,5 +1,6 @@
 import { compareSlots, type Schedule } from "../types.js";
-import { currentYearMonth } from "../rotation.js";
+import { currentYearMonth, getUpcomingMemberSlots } from "../rotation.js";
+import { goodreadsBookUrl } from "../goodreads.js";
 import { directions, monthKey, type Month, type Restaurant } from "../meetings/planning.js";
 import { jobFailures } from "../meetings/jobs.js";
 import { canPickerManage, emptyMeeting, previousMeetingTime, selectedRestaurants, type Meeting } from "../meetings/store.js";
@@ -37,6 +38,7 @@ export function meetingView(config: WebConfig, schedule: Schedule, meetings: Mee
   if (!slot) return;
   const meeting = meetings.find(row => compareSlots(row, month) === 0) ?? emptyMeeting(month);
   const canManage = admin || (slot.memberId === memberId && canPickerManage(meeting));
+  const canPickBook = getUpcomingMemberSlots([slot], memberId).length === 1;
   const rsvpEnabled = !!meeting.confirmed && !meeting.cancelled && !meeting.historical;
   const awaiting = !rsvpEnabled ? [] : schedule.members.filter(member => !meeting.responses[member.discordId]).map(member => member.name);
   const attending = !rsvpEnabled ? [] : schedule.members.filter(member => meeting.responses[member.discordId] === "yes").map(member => member.name);
@@ -46,11 +48,12 @@ export function meetingView(config: WebConfig, schedule: Schedule, meetings: Mee
   });
   const zone = process.env.MEETING_TIMEZONE?.trim() || "America/New_York";
   return {
-    year: month.year, month: month.month, canManage,
+    year: month.year, month: month.month, canManage, canPickBook,
     historicalOnly: admin && (meeting.historical || (!meeting.confirmed && compareSlots(month, currentYearMonth()) < 0)),
     pollZone: meeting.votingPlan?.zone ?? zone,
     picker: schedule.members.find(member => member.discordId === slot.memberId)?.name,
-    book: slot.bookTitle || slot.bookUrl ? { title: slot.bookTitle, author: slot.bookAuthor, url: slot.bookUrl, cover: slot.bookCoverUrl } : undefined,
+    book: slot.bookTitle || slot.bookUrl ? { title: slot.bookTitle, author: slot.bookAuthor,
+      url: slot.bookUrl && goodreadsBookUrl(slot.bookUrl), cover: slot.bookCoverUrl } : undefined,
     status: status(meeting),
     meeting: {
       revision: meeting.revision, confirmed: meeting.confirmed, cancelled: meeting.cancelled, historical: meeting.historical,

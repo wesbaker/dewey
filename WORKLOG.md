@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- Moved book picking from the standalone home panel to the assigned month page and added a Change book link for saved picks.
 - Marked the first upcoming assignment as Next up, removed the separate Next meeting section, and aligned attendance with the venue.
 - Added a confirmed upcoming meeting and book picks for the local preview and web tests. Separated book picks from meeting details in schedule rows and limited the breadcrumb underline to its text.
 - Restored main navigation on meeting pages, added a back arrow to the schedule breadcrumb, and tightened restaurant autocomplete filtering.

@@ -56,9 +56,10 @@ Members can only set the pick for their own upcoming slot. Admins can specify a 
 The web app runs inside the Dewey bot process and uses the same SQLite schedule.
 Dewey automatically follows your device’s light or dark appearance.
 Sign in with Discord using an account registered in Dewey with `/addmember`.
-Members can view the current and upcoming schedule and past books, then use
-**Your pick** to set or replace a book for any current or future month assigned
-to them. A Goodreads title search shows matching books with cover thumbnails
+Members can view the schedule and past books. Open a month from its schedule
+row to pick a book and plan its meeting. For a current or upcoming month
+assigned to you, **Change book** reopens the picker after a book has been saved.
+A Goodreads title search shows matching books with cover thumbnails
 when available. You can also paste a Goodreads book page URL and preview it
 before saving. If Goodreads metadata is unavailable, you can still save the
 link. Search uses Goodreads’ website autocomplete and may be unavailable if

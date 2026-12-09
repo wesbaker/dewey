@@ -174,10 +174,18 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   expect(page.body).toContain('id="meeting"');
   expect(page.body).not.toContain('id="historical-month"');
   expect(page.body).not.toContain('id="next-meeting"');
+  expect(page.body).not.toContain('id="pick"');
+  expect(page.body).toContain('id="book-picker-template"');
   expect(page.body).toContain('href="/#schedule"');
-  expect(page.body).toContain('href="/#pick"');
+  expect(page.body).not.toContain('href="/#pick"');
   expect(page.body).toContain('href="/#history"');
   expect((await request(meetingRoute)).status).toBe(401);
+  expect(JSON.parse((await request(meetingRoute, { cookie })).body)).toMatchObject({
+    canPickBook: true, book: { title: "A Psalm for the Wild-Built" },
+  });
+  const otherKey = `${other.year}-${String(other.month).padStart(2, "0")}`;
+  expect(JSON.parse((await request(`/api/meetings/${otherKey}`, { cookie })).body))
+    .toMatchObject({ canPickBook: false });
   const meetingOptions = { method: "POST", cookie, origin: baseUrl.origin };
   const plan = upcomingMeetingPlan(own);
   const meeting = await request(meetingRoute, {
@@ -219,6 +227,10 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   const picked = await request("/api/pick", { ...save, body: { ...own, url: bookUrl } });
   expect(picked.status).toBe(200);
   expect(JSON.parse(picked.body).upcoming).toContainEqual(expect.objectContaining({ bookUrl, bookCoverUrl }));
+  expect(JSON.parse((await request(meetingRoute, { cookie })).body)).toMatchObject({
+    canPickBook: true, book: { title: "A Book by J. Doe", cover: bookCoverUrl },
+    meeting: { confirmed: { restaurant: { name: "Sample Bistro" } } },
+  });
   expect(JSON.parse((await request("/api/club", { cookie })).body).upcoming)
     .toContainEqual(expect.objectContaining({ bookUrl, bookCoverUrl }));
   expect(readSchedule().rotation).toEqual([
