@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+- Updated the Discord and test-tool dependency trees for all five open Dependabot PRs and newer security alerts. Restricted Vitest to source tests so local builds cannot introduce duplicate test runs.
+
 - Added a day-before Discord reminder that mentions the current picker and reports the attending RSVP count.
 
 - Switched Discord meeting notices to plain local date and time, removed the maps URL, and clarified the RSVP button labels.
