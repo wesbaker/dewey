@@ -69,7 +69,7 @@ section { scroll-margin-top: 1rem; }
 .book-row { display: grid; grid-template-columns: clamp(7.5rem, 13vw, 9.5rem) minmax(0, 1fr); gap: 1rem; padding: 1.1rem .65rem; border-bottom: 1px solid var(--line); }
 .book-row-content { display: grid; justify-items: start; gap: .65rem; min-width: 0; }
 .book-row-month { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
-.book-row-next { background: color-mix(in srgb, var(--green) 7%, var(--paper)); box-shadow: inset 3px 0 var(--green); }
+.book-row-next, .poll-tally-selected { background: color-mix(in srgb, var(--green) 7%, var(--paper)); box-shadow: inset 3px 0 var(--green); }
 .book-row-next-label { color: var(--green); font-size: .78rem; font-weight: 650; }
 .month { font-weight: 600; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .book-pick { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
@@ -103,6 +103,8 @@ input, select { min-width: 0; }
 button, .button { cursor: pointer; font-weight: 600; }
 .button { display: inline-flex; align-items: center; text-decoration: none; }
 button:hover:not(:disabled) { border-color: var(--green); }
+button.destructive { color: var(--error); border-color: currentColor; }
+button.destructive:hover:not(:disabled) { border-color: currentColor; background: var(--panel); }
 button:disabled { opacity: 0.6; cursor: wait; }
 .quiet { background: transparent; }
 .primary { background: var(--green); border-color: var(--green); color: var(--primary-ink); }
@@ -136,8 +138,25 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .meeting-links { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; }
 .meeting-status { font-weight: 600; }
 .meeting-feedback:empty { display: none; }
-.meeting-form, .meeting-poll { border-block-start: 1px solid var(--line); padding-block: 1rem; }
-.meeting-form { padding-block-start: 1.5rem; }
+.meeting-form { border-block-start: 1px solid var(--line); padding-block: 1.5rem 1rem; }
+.meeting-voting { border-block-start: 1px solid var(--line); padding-block-start: 1.3rem; }
+.meeting-tally { margin-block: .85rem; padding: clamp(.75rem, 3vw, 1.15rem); background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; }
+.tally-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem .8rem; }
+.tally-header h3, .tally-header p { margin: 0; }
+.tally-header h3 { font-size: 1rem; }
+.tally-header p, .tally-count, .tally-names { color: var(--muted); font-size: .875rem; }
+.tally-rows { list-style: none; padding: 0; margin: .6rem 0 0; }
+.tally-rows li { display: flex; justify-content: space-between; align-items: baseline; gap: .8rem; border-block-start: 1px solid var(--line); padding: .42rem .6rem; }
+.tally-rows li > :first-child { overflow-wrap: anywhere; }
+.tally-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tally-names { display: block; }
+.poll-tally-selected { font-weight: 650; }
+.poll-selected { margin-inline-start: .55rem; color: var(--green); font-weight: 650; }
+.meeting-tally > .button { margin-block-start: .45rem; }
+.poll-management > summary { width: fit-content; color: var(--green); font-size: .9rem; font-weight: 600; cursor: pointer; }
+.poll-voting-actions { margin-block: .8rem; }
+.poll-controls { align-items: end; gap: .45rem .65rem; margin-block: .8rem; }
+.poll-controls .meeting-field { max-width: 100%; min-width: 0; }
 .meeting-disclosure { border-block-start: 1px solid var(--line); padding-block-start: .85rem; }
 .meeting-disclosure > summary { color: var(--green); font: 600 2.05rem/1.2 var(--serif); cursor: pointer; }
 .meeting-disclosure > .meeting-form { margin-block: 0; padding-block-start: .15rem; border: 0; }

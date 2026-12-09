@@ -40,7 +40,6 @@ export type Meeting = Month & {
   announcementStarted?: boolean;
   pendingBookPick?: { key: string; memberId: string; url: string };
   deliveryGeneration?: number;
-  eventId?: string;
   publicationSignature?: string;
   announcedAttendanceRevision?: number;
   responses: Record<string, Rsvp>;
@@ -182,8 +181,13 @@ function retirePolls(meeting: Meeting): void {
 function beginVoting(meeting: Meeting, plan: Plan): void {
   retirePolls(meeting);
   meeting.generation++;
-  meeting.votingPlan = plan;
-  meeting.polls = planPolls(plan).map(definition => ({
+  const votingPlan = {
+    ...plan,
+    times: [...plan.times].sort((a, b) => a.start.localeCompare(b.start)),
+    combinations: [...plan.combinations].sort((a, b) => a.time.start.localeCompare(b.time.start)),
+  };
+  meeting.votingPlan = votingPlan;
+  meeting.polls = planPolls(votingPlan).map(definition => ({
     ...definition, id: meeting.generation + "-" + definition.kind,
     state: "posting", candidateIndexes: definition.options.map((_, i) => i),
   }));
@@ -229,6 +233,9 @@ export function saveMeeting(
       `).run(month.year, month.month, historicalPickerId);
     }
     const meeting = checkedMeeting(db, month, actor, revision, now);
+    if (meeting.polls.some(poll => poll.state !== "resolved")) {
+      throw new MeetingError("Cancel voting before editing the meeting plan.", 409);
+    }
     meeting.plan = plan;
     meeting.revision++;
     if (intent !== "draft") {
@@ -324,10 +331,4 @@ export function selectedRestaurants(meetings: Meeting[]): Restaurant[] {
     names.add(key);
     return [restaurant];
   });
-}
-
-export function previousMeetingTime(meetings: Meeting[], month: Month, zone: string): string {
-  const previous = [...meetings].reverse().find(meeting =>
-    compareSlots(meeting, month) < 0 && meeting.confirmed && !meeting.cancelled);
-  return previous?.confirmed ? localTime(new Date(previous.confirmed.start), zone).slice(11) : "19:00";
 }

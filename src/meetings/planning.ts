@@ -88,7 +88,7 @@ export function localTime(date: Date, zone: string): string {
   return parts.year + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute;
 }
 
-export function meetingTime(local: string, zone: string, fold?: "earlier" | "later"): string {
+function matchingInstants(local: string, zone: string): number[] {
   if (!/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) throw new MeetingError("Enter a valid date and time.");
   const naive = Date.parse(local + ":00Z");
   if (!Number.isFinite(naive) || new Date(naive).toISOString().slice(0, 16) !== local) {
@@ -102,6 +102,11 @@ export function meetingTime(local: string, zone: string, fold?: "earlier" | "lat
   const matches = [...offsets].map(offset => naive - offset)
     .filter(instant => localTime(new Date(instant), zone) === local).sort((a, b) => a - b);
   if (!matches.length) throw new MeetingError("That local time does not exist in this timezone.");
+  return matches;
+}
+
+export function meetingTime(local: string, zone: string, fold?: "earlier" | "later"): string {
+  const matches = matchingInstants(local, zone);
   if (matches.length > 1 && !fold) throw new MeetingError("That time occurs twice. Choose the earlier or later occurrence.");
   return new Date(matches[fold === "later" ? matches.length - 1 : 0]).toISOString();
 }
@@ -126,7 +131,8 @@ export function parsePlan(value: unknown): Plan {
     const input = object(value);
     const local = field(input.local, 16);
     const fold = input.fold === "earlier" || input.fold === "later" ? input.fold : undefined;
-    return { local, start: meetingTime(local, zone, fold), ...(fold && { fold }) };
+    const start = meetingTime(local, zone, fold);
+    return { local, start, ...(fold && matchingInstants(local, zone).length > 1 && { fold }) };
   }
   const combinations = list(row.combinations, value => {
     const option = object(value);
@@ -160,8 +166,33 @@ export function parsePlan(value: unknown): Plan {
   };
 }
 
-function timeLabel(time: Time): string {
-  return time.local.replace("T", " ") + (time.fold ? " (" + time.fold + ")" : "");
+function timeLabel(local: string, showTime: boolean, fold?: Time["fold"]): string {
+  const date = new Date(local + ":00Z");
+  const day = date.getUTCDate();
+  const suffix = day >= 11 && day <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[day % 10] ?? "th";
+  const weekdayAndMonth = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC", weekday: "long", month: "long",
+  }).formatToParts(date);
+  const weekday = weekdayAndMonth.find(part => part.type === "weekday")!.value;
+  const month = weekdayAndMonth.find(part => part.type === "month")!.value;
+  const clock = showTime || fold
+    ? " at " + new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(date)
+    : "";
+  return weekday + ", " + month + " " + day + suffix + clock + (fold ? " (" + fold + ")" : "");
+}
+
+export function displayPollOptions(kind: PollKind, options: string[]): string[] {
+  if (kind === "restaurant") return options;
+  const legacy = options.map(option => /^(20\d\d-\d\d-\d\d) (\d\d:\d\d)(?: \((earlier|later)\))?(.*)$/.exec(option));
+  const showTime = kind === "combined" || new Set(legacy.map(match => match?.[2])).size > 1;
+  return options.map((option, index) => {
+    const match = legacy[index];
+    if (!match) return option;
+    const local = match[1] + "T" + match[2];
+    const hasOtherOccurrence = match[3] && legacy.some(other =>
+      other?.[1] === match[1] && other[2] === match[2] && other[3] && other[3] !== match[3]);
+    return timeLabel(local, showTime, hasOtherOccurrence ? match[3] as Time["fold"] : undefined) + match[4];
+  });
 }
 
 export function planPolls(plan: Plan): PollDefinition[] {
@@ -170,8 +201,9 @@ export function planPolls(plan: Plan): PollDefinition[] {
     if (options.length > 1) polls.push({ kind, options, hours: plan.pollHours, multi });
   };
   add("restaurant", plan.restaurants.map(r => r.name + (r.address ? " · " + r.address : "")), plan.restaurantMulti);
-  add("time", plan.times.map(timeLabel), plan.timeMulti);
-  add("combined", plan.combinations.map(o => timeLabel(o.time) + " · " + o.restaurant.name), plan.combinedMulti);
+  const showTime = new Set(plan.times.map(time => time.local.slice(11))).size > 1;
+  add("time", plan.times.map(time => timeLabel(time.local, showTime, time.fold)), plan.timeMulti);
+  add("combined", plan.combinations.map(o => timeLabel(o.time.local, true, o.time.fold) + " · " + o.restaurant.name), plan.combinedMulti);
   return polls;
 }
 

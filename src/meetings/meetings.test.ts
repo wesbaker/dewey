@@ -65,8 +65,42 @@ it("uses one local time for all proposed meeting dates", () => {
   });
   expect(shared.times.map(({ local }) => local)).toEqual(["2027-01-10T18:30", "2027-01-11T18:30"]);
   expect(planPolls(shared).map(({ kind }) => kind)).toEqual(["time"]);
+  expect(planPolls(shared)[0].options).toEqual(["Sunday, January 10th", "Monday, January 11th"]);
   expect(() => parsePlan({ restaurants: [restaurant], dates: [{ day: "2027-01-10" }], time: "" }))
     .toThrow(/date and time/);
+});
+
+it("publishes date options chronologically and keeps overrides aligned with the dates", () => {
+  const saved = saveMeeting(month, picker, 0, "publish", { ...plan, times: [later, when] }, now);
+  expect(saved.polls[0].options).toEqual(["Sunday, January 10th at 7:00 PM", "Monday, January 11th at 6:00 PM"]);
+  const resolved = updateMeeting(month, picker, saved.revision, {
+    action: "resolve", pollId: saved.polls[0].id, selected: 0,
+  }, now);
+  expect(resolved.confirmed?.start).toBe("2027-01-11T00:00:00.000Z");
+});
+
+it("publishes dependent options chronologically without separating dates from restaurants", () => {
+  const saved = saveMeeting(month, picker, 0, "publish", { combinations: [
+    { restaurant: { name: "Later Diner" }, time: later }, { restaurant, time: when },
+  ] }, now);
+  expect(saved.polls[0].options.map(option => option.split(" · ")[1])).toEqual(["Club Diner", "Later Diner"]);
+});
+
+it("sorts an existing poll for display without changing vote counts or override values", async () => {
+  const { meetingView } = await import("../web/meetings.js");
+  const { readSchedule } = await import("../data.js");
+  const saved = saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
+  saved.votingPlan!.times.reverse();
+  const poll = saved.polls[0];
+  poll.options.reverse();
+  poll.counts = [3, 1];
+  poll.selected = 0;
+  const view = meetingView({ baseUrl: new URL("https://club.example"), port: 3000,
+    applicationId: "1", clientSecret: "test" }, readSchedule(), [saved], month, picker.id, true);
+  expect(view?.meeting.polls[0]).toMatchObject({
+    options: ["Sunday, January 10th at 7:00 PM", "Monday, January 11th at 6:00 PM"],
+    counts: [1, 3], candidateIndexes: [1, 0], selected: 0,
+  });
 });
 
 it("requires an explicit choice for DST folds and rejects nonexistent local times", () => {
@@ -116,12 +150,14 @@ it("chooses only a unique positive winner from a finalized tally", () => {
 
 it("preserves calendar identity and emits a cancellation revision", () => {
   const meeting = saveMeeting(month, picker, 0, "publish", { ...plan, notes: "Read chapters 2, 3" }, now);
-  const entry = { meeting, picker: "Alice", bookTitle: "A Book" };
-  const source = { baseUrl: new URL("https://club.example"), guildId: "1" };
+  const entry = { meeting: { ...meeting, announcementId: "3", eventId: "old" }, picker: "Alice", bookTitle: "A Book" };
+  const source = { baseUrl: new URL("https://club.example"), guildId: "1", meetingChannelId: "2" };
   const published = calendar([entry], source);
   expect(published).toContain("UID:dewey-2027-01@club.example\r\n");
   expect(published).toContain("DTSTART:20270111T000000Z\r\n");
   expect(published).toContain("Read chapters 2\\, 3");
+  expect(published.replaceAll("\r\n ", "")).toContain("https://discord.com/channels/1/2/3");
+  expect(published.replaceAll("\r\n ", "")).not.toContain("https://discord.com/events/");
   const cancelled = updateMeeting(month, picker, meeting.revision, { action: "cancel" }, now);
   const removed = calendar([{ ...entry, meeting: cancelled }], source);
   expect(removed).toContain("UID:dewey-2027-01@club.example\r\n");
@@ -129,7 +165,7 @@ it("preserves calendar identity and emits a cancellation revision", () => {
   expect(removed).toContain("STATUS:CANCELLED\r\n");
 });
 
-it("waits for both Discord final tallies and creates one announcement and event across worker restarts", async () => {
+it("waits for both Discord final tallies and posts only one confirmation across worker restarts", async () => {
   const { runMeetingWorker } = await import("./worker.js");
   const fake = {
     postPoll: vi.fn(async (_meeting, poll) => ({
@@ -158,7 +194,7 @@ it("waits for both Discord final tallies and creates one announcement and event 
   expect(getMeeting(month)?.confirmed?.restaurant.name).toBe("Second Diner");
   await runMeetingWorker(fake, new Date("2026-12-11T20:02:00Z"));
   expect(fake.announcement.mock.calls.filter(args => args[2] === "meeting")).toHaveLength(1);
-  expect(fake.event).toHaveBeenCalledTimes(1);
+  expect(fake.event).not.toHaveBeenCalled();
   expect(fake.endPoll).not.toHaveBeenCalled();
 });
 
@@ -168,19 +204,52 @@ it("posts native polls and maps Discord's returned answer IDs and finalized coun
     post: vi.fn(async (_route: string, _options: unknown) => ({ id: "456", poll: {
       expiry: "2026-12-11T20:01:00Z", answers: [{ answer_id: 8 }, { answer_id: 21 }],
     } })),
-    get: vi.fn(async (_route: string) => ({ id: "456", poll: {
+    get: vi.fn(async (_route: string): Promise<unknown> => ({ id: "456", poll: {
       results: { is_finalized: true, answer_counts: [{ id: 21, count: 6 }] },
     } })),
     patch: vi.fn(),
   };
-  const meeting = saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
+  const meeting = saveMeeting(month, picker, 0, "publish", {
+    ...plan, times: undefined, dates: [{ day: "2027-01-10", fold: "earlier" }, { day: "2027-01-11", fold: "earlier" }], time: "18:00",
+  }, now);
   const discord = discordMeetings(rest, { channel: "123", guild: "321", bot: "1", baseUrl: new URL("https://club.example") });
   const published = await discord.postPoll(meeting, meeting.polls[0], "poll-key", 1);
   expect(published).toEqual({ messageId: "456", answerIds: [8, 21], closesAt: "2026-12-11T20:01:00Z" });
   expect(rest.post).toHaveBeenCalledWith("/channels/123/messages", { body: expect.objectContaining({
-    enforce_nonce: true, poll: expect.objectContaining({ duration: 72, allow_multiselect: true }),
+    enforce_nonce: true, poll: expect.objectContaining({ duration: 72, allow_multiselect: true,
+      question: { text: "January 2027 · Meeting dates" },
+      answers: ["Sunday, January 10th", "Monday, January 11th"].map(text => ({ poll_media: { text } })),
+    }),
   }) });
+  expect(rest.post.mock.calls[0][1]).toEqual({ body: expect.not.objectContaining({ embeds: expect.anything() }) });
   expect(await discord.readPoll("456", [8, 21])).toEqual({ counts: [0, 6], final: true });
+  const { body } = rest.post.mock.calls[0][1] as { body: { content: string } };
+  rest.get.mockResolvedValueOnce([{
+    id: "456", content: body.content, author: { id: "1" },
+    poll: { expiry: published.closesAt, answers: [{ answer_id: 8 }, { answer_id: 21 }] },
+  }]);
+  expect(await discord.postPoll(meeting, meeting.polls[0], "poll-key", 2)).toEqual(published);
+  expect(rest.post).toHaveBeenCalledTimes(1);
+});
+
+it("fetches the final tally after closing early without waiting for the next scheduled read", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn(async () => ({ messageId: "poll", answerIds: [1, 2], closesAt: "2026-12-11T20:00:00Z" })),
+    readPoll: vi.fn().mockResolvedValueOnce({ counts: [1, 0], final: false })
+      .mockResolvedValue({ counts: [1, 2], final: true }),
+    endPoll: vi.fn(), notify: vi.fn(), announcement: vi.fn(async () => "announcement"),
+  };
+  saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
+  await runMeetingWorker(discord, now);
+  await runMeetingWorker(discord, new Date(now.getTime() + 5_000));
+  expect(discord.readPoll).toHaveBeenCalledTimes(1);
+  const meeting = getMeeting(month)!;
+  const closed = new Date(now.getTime() + 10_000);
+  updateMeeting(month, picker, meeting.revision, { action: "close", pollId: meeting.polls[0].id }, closed);
+  await runMeetingWorker(discord, closed);
+  expect(discord.endPoll).toHaveBeenCalledWith("poll");
+  expect(getMeeting(month)?.polls[0]).toMatchObject({ state: "resolved", selected: 1, counts: [1, 2] });
 });
 
 it("does not post the date poll before the restaurant poll has been delivered", async () => {
@@ -190,7 +259,7 @@ it("does not post the date poll before the restaurant poll has been delivered", 
       .mockRejectedValueOnce(new Error("Restaurant poll delayed"))
       .mockImplementation(fakePost),
     readPoll: vi.fn().mockResolvedValue({ final: false }), endPoll: vi.fn(),
-    announcement: vi.fn(), event: vi.fn(), notify: vi.fn(),
+    announcement: vi.fn(), notify: vi.fn(),
   };
   async function fakePost(_meeting: unknown, poll: { kind: string }) {
     return { messageId: poll.kind, answerIds: [11, 32], closesAt: "2026-12-11T20:01:00Z" };
@@ -209,7 +278,7 @@ it.each([[1, 1], [0, 0]])("DMs the picker for a tally of %s and %s, then announc
   const discord = {
     postPoll: vi.fn(async () => ({ messageId: "poll", answerIds: [1, 2], closesAt: "2026-12-11T20:00:00Z" })),
     readPoll: vi.fn().mockResolvedValue({ counts: [a, b], final: true }),
-    endPoll: vi.fn(), event: vi.fn(async () => "event"), notify: vi.fn(),
+    endPoll: vi.fn(), notify: vi.fn(),
     announcement: vi.fn(async (_meeting, _context, _kind: string) => "announcement"),
   };
   saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
@@ -219,11 +288,11 @@ it.each([[1, 1], [0, 0]])("DMs the picker for a tally of %s and %s, then announc
   const saved = getMeeting(month)!;
   expect(saved.confirmed).toBeUndefined();
   expect(discord.notify).toHaveBeenCalledWith("111", expect.stringContaining("needs your decision"), expect.any(String), 1);
-  expect(discord.announcement.mock.calls.map(call => call[2])).toEqual(["polls"]);
+  expect(discord.announcement).not.toHaveBeenCalled();
+  expect(() => saveMeeting(month, picker, saved.revision, "publish", plan, closed)).toThrow(/cancel voting/i);
   updateMeeting(month, picker, saved.revision, { action: "resolve", pollId: saved.polls[0].id, selected: 0 }, closed);
   await runMeetingWorker(discord, closed);
-  expect(discord.announcement.mock.calls.map(call => call[2])).toEqual(["polls", "meeting"]);
-  expect(discord.event).toHaveBeenCalledTimes(1);
+  expect(discord.announcement.mock.calls.map(call => call[2])).toEqual(["meeting"]);
 });
 
 it("searches Places without saving result text and limits the persistent upstream request budget", async () => {
@@ -256,6 +325,38 @@ it("validates the guild, channel, and original message before accepting a Discor
   expect(() => applyDiscordRsvp({ ...event, messageId: "wrong" }, scope)).toThrow(/changed/i);
   expect(applyDiscordRsvp(event, scope)).toMatch(/yes/i);
   expect(getMeeting(month)?.responses).toEqual({ "222": "yes" });
+  expect(applyDiscordRsvp({ ...event, customId: event.customId.replace(":yes", ":no:" + "a".repeat(24)) }, scope))
+    .toMatch(/no/i);
+  expect(getMeeting(month)?.responses).toEqual({ "222": "no" });
+});
+
+it("publishes RSVP buttons without a Dewey link or visible retry marker and links updates to the buttons", async () => {
+  const { discordMeetings } = await import("./discord.js");
+  const rest = {
+    post: vi.fn(async (_route: string, _options: unknown) => ({ id: "456" })),
+    get: vi.fn(),
+    patch: vi.fn(async () => ({ id: "456" })),
+  };
+  const discord = discordMeetings(rest, { channel: "123", guild: "321", bot: "1", baseUrl: new URL("https://club.example") });
+  const meeting = saveMeeting(month, picker, 0, "publish", plan, now);
+  await discord.announcement(meeting, {}, "meeting", "first", 1);
+  await discord.announcement({ ...meeting, announcementId: "456" }, {}, "change", "update", 1);
+  const [{ body: first }, { body: update }] = rest.post.mock.calls.map(([, options]) =>
+    options as { body: { content: string; embeds: unknown[]; components: { components: { label: string }[] }[] } });
+  expect(first.content).not.toContain("club.example");
+  expect(first.content).toContain("Sunday, January 10, 2027 at 7:00 PM");
+  expect(first.content).toContain("100 Main Street");
+  expect(first.content).not.toMatch(/maps\.|<t:/);
+  expect(first.embeds).toEqual([]);
+  expect(first.components[0].components.map(button => button.label)).toEqual(["Attending", "Not attending"]);
+  expect(update.content).toContain("[RSVP for the updated meeting](https://discord.com/channels/321/123/456)");
+  expect(update.content).not.toMatch(/club\.example|RSVP again/);
+  expect(update.content).toContain("Sunday, January 10, 2027 at 7:00 PM");
+  expect(update.embeds ?? []).toEqual([]);
+  rest.get.mockResolvedValueOnce([{ id: "456", author: { id: "1" }, components: first.components }]);
+  expect(await discord.announcement({ ...meeting, announcementStarted: true }, {}, "meeting", "first", 2)).toBe("456");
+  expect(rest.patch).toHaveBeenCalledWith("/channels/123/messages/456", { body: expect.objectContaining({ embeds: [] }) });
+  expect(rest.post).toHaveBeenCalledTimes(2);
 });
 
 it("retries a transient poll read on the same job and clears the failure after recovery", async () => {
@@ -267,7 +368,6 @@ it("retries a transient poll read on the same job and clears the failure after r
       .mockResolvedValue({ counts: [1, 3], final: true }),
     endPoll: vi.fn(),
     announcement: vi.fn(async () => "announcement"),
-    event: vi.fn(async () => "event"),
     notify: vi.fn(),
   };
   saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
@@ -289,10 +389,9 @@ it("lets an administrator backfill a historical month with no existing assignmen
   expect(saved).toMatchObject({ historical: true, confirmed: { restaurant } });
   const { runMeetingWorker } = await import("./worker.js");
   const discord = { postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), announcement: vi.fn(),
-    event: vi.fn(), notify: vi.fn() };
+    notify: vi.fn() };
   await runMeetingWorker(discord, now);
   expect(discord.announcement).not.toHaveBeenCalled();
-  expect(discord.event).not.toHaveBeenCalled();
 });
 
 it("restarts a pair when a recovered poll was posted five minutes after its partner", async () => {
@@ -305,7 +404,6 @@ it("restarts a pair when a recovered poll was posted five minutes after its part
     readPoll: vi.fn(),
     endPoll: vi.fn(),
     announcement: vi.fn(),
-    event: vi.fn(),
     notify: vi.fn(),
   };
   saveMeeting(month, picker, 0, "publish", {
@@ -337,7 +435,6 @@ it("recovers and closes a retired poll after Discord accepted it without acknowl
     readPoll: vi.fn().mockResolvedValue({ counts: [2, 1], final: true }),
     endPoll: vi.fn(),
     announcement: vi.fn(),
-    event: vi.fn(),
     notify: vi.fn(),
   };
   const meeting = saveMeeting(month, picker, 0, "publish", { ...plan, times: [when, later] }, now);
@@ -360,7 +457,6 @@ it("reconciles an initial announcement when a meeting changes between send and r
       }
       return "canonical";
     }),
-    event: vi.fn(async () => "event"),
   };
   await runMeetingWorker(discord, now);
   await runMeetingWorker(discord, new Date(now.getTime() + 60_000));
@@ -369,21 +465,22 @@ it("reconciles an initial announcement when a meeting changes between send and r
   expect(getMeeting(month)?.announcementId).toBe("canonical");
 });
 
-it("repairs a deleted future Discord event without repeating club confirmation", async () => {
+it("repairs a deleted upcoming Discord announcement and updates its calendar revision", async () => {
   const { runMeetingWorker } = await import("./worker.js");
   const fake = {
     postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(),
-    deliveryMissing: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
-    announcement: vi.fn(async (_m, _context, _kind: string) => "announcement"),
-    event: vi.fn().mockResolvedValueOnce("event-old").mockResolvedValueOnce("event-new"),
+    announcementMissing: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
+    announcement: vi.fn().mockResolvedValueOnce("old-announcement").mockResolvedValue("new-announcement"),
   };
   saveMeeting(month, picker, 0, "publish", plan, now);
   await runMeetingWorker(fake, now);
+  const original = getMeeting(month)!;
   await runMeetingWorker(fake, new Date(now.getTime() + 15_000));
   await runMeetingWorker(fake, new Date(now.getTime() + 30_000));
-  expect(getMeeting(month)?.eventId).toBe("event-new");
-  expect(fake.event).toHaveBeenCalledTimes(2);
-  expect(fake.announcement.mock.calls.every(args => args[2] === "meeting")).toBe(true);
+  expect(getMeeting(month)).toMatchObject({
+    announcementId: "new-announcement", calendarRevision: original.calendarRevision + 1,
+  });
+  expect(fake.announcement.mock.calls.map(args => args[2])).toEqual(["meeting", "meeting"]);
 });
 
 it("directs planning reminders to the current picker and suppresses the unscheduled reminder during voting", async () => {
@@ -391,7 +488,7 @@ it("directs planning reminders to the current picker and suppresses the unschedu
   const fake = {
     postPoll: vi.fn(async () => ({ messageId: "poll", answerIds: [1, 2], closesAt: "2026-12-22T20:00:00Z" })),
     readPoll: vi.fn().mockResolvedValue({ counts: [0, 0], final: false }),
-    endPoll: vi.fn(), announcement: vi.fn(), event: vi.fn(), notify: vi.fn(),
+    endPoll: vi.fn(), announcement: vi.fn(), notify: vi.fn(),
   };
   await runMeetingWorker(fake, now);
   expect(fake.notify).toHaveBeenCalledTimes(1);
@@ -406,6 +503,61 @@ it("directs planning reminders to the current picker and suppresses the unschedu
   expect(fake.notify).toHaveBeenCalledTimes(2);
   expect(fake.notify.mock.calls[1][0]).toBe("222");
   expect(fake.notify.mock.calls[1][1]).toContain("Voting closes");
+});
+
+it("reminds the current picker once within 24 hours with the latest attending count", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(),
+    announcement: vi.fn(async () => "announcement"), remindHost: vi.fn(),
+  };
+  const saved = saveMeeting(month, picker, 0, "publish", plan, now);
+  recordRsvp(month, "111", saved.attendanceRevision, "yes");
+  recordRsvp(month, "222", saved.attendanceRevision, "no");
+  await runMeetingWorker(discord, new Date("2027-01-09T23:59:59Z"));
+  expect(discord.remindHost).not.toHaveBeenCalled();
+
+  setup("222");
+  await runMeetingWorker(discord, new Date("2027-01-10T00:00:00Z"));
+  expect(discord.remindHost).toHaveBeenCalledWith(expect.objectContaining(month), "222", 1, expect.any(String), 1);
+  await runMeetingWorker(discord, new Date("2027-01-10T20:00:00Z"));
+  expect(discord.remindHost).toHaveBeenCalledTimes(1);
+});
+
+it("skips day-before reminders for cancelled meetings and meetings that have started", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(),
+    announcement: vi.fn(async () => "announcement"), remindHost: vi.fn(),
+  };
+  const saved = saveMeeting(month, picker, 0, "publish", plan, now);
+  await runMeetingWorker(discord, new Date(saved.confirmed!.start));
+  expect(discord.remindHost).not.toHaveBeenCalled();
+  updateMeeting(month, picker, saved.revision, { action: "cancel" }, now);
+  await runMeetingWorker(discord, new Date("2027-01-10T23:00:00Z"));
+  expect(discord.remindHost).not.toHaveBeenCalled();
+});
+
+it("mentions only the picker in the meeting channel and recovers a reminder even if the count changed", async () => {
+  const { discordMeetings } = await import("./discord.js");
+  const rest = {
+    get: vi.fn(), patch: vi.fn(),
+    post: vi.fn(async (_route: string, _options: unknown) => ({ id: "456" })),
+  };
+  const discord = discordMeetings(rest, {
+    guild: "321", channel: "123", bot: "1", role: "9", baseUrl: new URL("https://club.example"),
+  });
+  const saved = saveMeeting(month, picker, 0, "publish", plan, now);
+  await discord.remindHost!(saved, "111", 1, "host-reminder", 1);
+  const [route, request] = rest.post.mock.calls[0];
+  const { body } = request as { body: { content: string; allowed_mentions: unknown } };
+  expect(route).toBe("/channels/123/messages");
+  expect(body.content).toContain("<@111>, 1 person has RSVP’d **Attending**.");
+  expect(body.allowed_mentions).toEqual({ parse: [], users: ["111"] });
+  expect(body).not.toHaveProperty("embeds");
+  rest.get.mockResolvedValueOnce([{ id: "456", author: { id: "1" }, content: body.content }]);
+  await discord.remindHost!(saved, "111", 2, "host-reminder", 2);
+  expect(rest.post).toHaveBeenCalledTimes(1);
 });
 
 it("keeps picker controls available when the actual meeting is in a later month than the assignment", () => {

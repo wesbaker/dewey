@@ -2,6 +2,30 @@
 
 ## 2026-12-09
 
+- Added a day-before Discord reminder that mentions the current picker and reports the attending RSVP count.
+
+- Switched Discord meeting notices to plain local date and time, removed the maps URL, and clarified the RSVP button labels.
+
+- Used the same tally layout and Discord action styling for poll results and RSVPs.
+
+- Linked Discord meeting updates directly to the RSVP buttons, removed visible retry markers from meeting announcements, and collapsed the planner after confirmation.
+
+- Fetched final Discord tallies promptly after closing early, refreshed active poll results on the month page, and highlighted winners using the schedule’s Next up treatment.
+
+- Sorted date and combined poll options chronologically, preserving vote and override mappings for existing polls.
+
+- Matched the red outline styles for cancelling a meeting and cancelling voting.
+
+- Named the poll in every override label, including meetings with a single poll.
+
+- Grouped early closure and cancellation on one row, with a separate override row per poll.
+
+- Reformatted live vote counts and moved picker actions into Manage voting. Members vote in Discord, and decisions that need the picker stay visible on the month page.
+
+- Defaulted meetings to 6:00 PM and suggested dates in the selected month. Simplified Discord poll posts and replaced the planner form with live poll controls while voting is active.
+
+- Removed native Discord scheduled events. Confirmed meetings still appear in Discord with RSVP buttons and in Dewey’s calendar feed, which now links to the announcement when available.
+
 - Announced changed web book picks in Discord, kept the planner open after saving a book, and posted restaurant polls before date polls.
 - Aligned the schedule columns when Next up is highlighted and documented a live Discord test with a development server.
 - Kept Save pick visible before book selection and aligned both month-page action rows.

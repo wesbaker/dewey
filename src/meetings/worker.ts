@@ -11,17 +11,17 @@ import {
 export type MeetingContext = { pickerId?: string; picker?: string; title?: string; author?: string; cover?: string };
 export type PostResult = { messageId: string; answerIds: number[]; closesAt: string };
 export type PollResult = { counts?: number[]; final: boolean } | "missing";
-export type Announcement = "polls" | "meeting" | "change" | "cancel";
+export type Announcement = "meeting" | "change" | "cancel";
 
 export interface MeetingDiscord {
   bookPick?(slot: RotationSlot, member: Member | undefined, key: string, attempt: number): Promise<void>;
   postPoll(meeting: Meeting, poll: Poll, key: string, attempt: number): Promise<PostResult>;
   findPoll?(key: string): Promise<PostResult | undefined>;
-  deliveryMissing?(meeting: Meeting): Promise<boolean>;
+  announcementMissing?(meeting: Meeting): Promise<boolean>;
   readPoll(messageId: string, answerIds: number[]): Promise<PollResult>;
   endPoll(messageId: string): Promise<void>;
   announcement(meeting: Meeting, context: MeetingContext, kind: Announcement, key: string, attempt: number): Promise<string>;
-  event(meeting: Meeting, context: MeetingContext, attempt: number): Promise<string | undefined>;
+  remindHost?(meeting: Meeting, pickerId: string, attending: number, key: string, attempt: number): Promise<void>;
   notify(userId: string, text: string, key: string, attempt: number): Promise<void>;
 }
 
@@ -88,9 +88,15 @@ async function syncPoll(discord: MeetingDiscord, meeting: Meeting, poll: Poll, n
   }
   if (!poll.messageId || !poll.answerIds) return;
   const id = poll.messageId;
+  const readKey = key + ":read";
   const endRequested = ["closing", "cancelled", "decision"].includes(poll.state) || poll.method === "picker";
   if (endRequested && !expire(poll.closesAt, now) && !poll.final) {
-    await runJob(meeting, "Close poll", key + ":end", now, () => discord.endPoll(id));
+    await runJob(meeting, "Close poll", key + ":end", now, async () => {
+      await discord.endPoll(id);
+      withDataStore(db => db.prepare(
+        "UPDATE meeting_jobs SET due_at = ? WHERE job_key = ? AND finished = 0 AND due_at > ?"
+      ).run(now.toISOString(), readKey, now.toISOString()));
+    });
   }
   if (poll.final || (poll.state === "decision" && !poll.counts)) return;
   const apply = async () => {
@@ -119,10 +125,10 @@ async function syncPoll(discord: MeetingDiscord, meeting: Meeting, poll: Poll, n
     });
     if (result !== "missing" && !result.final) {
       const remaining = Date.parse(poll.closesAt ?? "") - now.getTime();
-      return remaining > 0 ? Math.min(60_000, remaining) : 15_000;
+      return remaining > 0 && !endRequested ? Math.min(60_000, remaining) : 15_000;
     }
   };
-  await runJob(meeting, "Read poll", key + ":read", now, apply);
+  await runJob(meeting, "Read poll", readKey, now, apply);
 }
 
 function pollInProgress(meeting: Meeting): boolean {
@@ -176,24 +182,32 @@ async function pickerNotices(discord: MeetingDiscord, meeting: Meeting, context:
   });
 }
 
+async function remindMeetingHost(discord: MeetingDiscord, meeting: Meeting, now: Date): Promise<void> {
+  const start = meeting.confirmed?.start;
+  const remaining = Date.parse(start ?? "") - now.getTime();
+  const remind = discord.remindHost;
+  if (!remind || !start || meeting.historical || meeting.cancelled || remaining <= 0 || remaining > 86_400_000) return;
+
+  const key = monthKey(meeting) + ":host-reminder:" + start;
+  await runJob(meeting, "Send day-before RSVP count", key, now, async attempt => {
+    const latest = getMeeting(meeting);
+    if (!latest || latest.historical || latest.cancelled || latest.confirmed?.start !== start) return;
+    const pickerId = meetingContext(readSchedule(), latest).pickerId;
+    if (!pickerId) return 60_000;
+    const attending = Object.values(latest.responses).filter(response => response === "yes").length;
+    await remind(latest, pickerId, attending, key, attempt);
+  });
+}
+
 async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: MeetingContext, now: Date): Promise<void> {
   const key = monthKey(meeting);
-  if (meeting.polls.length && meeting.polls.every(poll => poll.messageId && poll.state !== "posting")) {
-    const id = key + ":polls:" + meeting.generation;
-    await runJob(meeting, "Announce polls", id, now, async attempt => {
-      const latest = getMeeting(meeting);
-      if (!latest || latest.generation !== meeting.generation || !latest.polls.length ||
-          latest.polls.every(p => p.state === "resolved" || p.state === "decision")) return;
-      await discord.announcement(latest, context, "polls", id, attempt);
-    });
-  }
   if (!meeting.confirmed || meeting.historical) return;
   const visible = JSON.stringify([meeting.confirmed, meeting.cancelled, context]);
   const signature = createHash("sha256").update(visible).digest("hex").slice(0, 24);
   if (meeting.publicationSignature === signature) {
-    if (!meeting.cancelled && !expire(meeting.confirmed.start, now) && discord.deliveryMissing) {
-      await runJob(meeting, "Check Discord delivery", key + ":health", now, async () => {
-        if (await discord.deliveryMissing!(meeting)) changeMeeting(meeting, current => {
+    if (!meeting.cancelled && !expire(meeting.confirmed.start, now) && discord.announcementMissing) {
+      await runJob(meeting, "Check Discord announcement", key + ":health", now, async () => {
+        if (await discord.announcementMissing!(meeting)) changeMeeting(meeting, current => {
           if (current.publicationSignature === signature) {
             current.publicationSignature = undefined;
             current.deliveryGeneration = (current.deliveryGeneration ?? 0) + 1;
@@ -208,51 +222,40 @@ async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: M
 
   const revision = meeting.calendarRevision;
   const prefix = key + ":" + revision + ":" + signature + ":" + (meeting.deliveryGeneration ?? 0);
-  // Keep the event independent of the announcement so a failed create can
-  // retry without withholding RSVP access.
-  const actions = [
-    runJob(meeting, "Sync Discord event", prefix + ":event", now, async attempt => {
-      const id = await discord.event(meeting, context, attempt);
-      changeMeeting(meeting, latest => {
-        if (id && latest.calendarRevision === revision && !latest.cancelled && latest.eventId !== id) {
-          latest.eventId = id;
-        }
-      });
-    }),
-    runJob(meeting, "Sync announcement", prefix + ":announce", now, async attempt => {
-      const canonical = changeMeeting(meeting, current => {
-        const projection = { ...current };
-        if (current.calendarRevision === revision) current.announcementStarted = true;
-        return projection;
-      });
-      if (!canonical || canonical.calendarRevision !== revision) return;
-      const id = await discord.announcement(canonical, context, "meeting", prefix, attempt);
-      changeMeeting(meeting, latest => {
-        if (id && (!latest.announcementId || latest.announcementId === canonical.announcementId)) {
-          latest.announcementId = id;
-        }
-        if (id && !canonical.announcementId) latest.announcedAttendanceRevision = canonical.attendanceRevision;
-      });
-    }),
-  ];
+  const announcementKey = prefix + ":announce";
+  await runJob(meeting, "Sync announcement", announcementKey, now, async attempt => {
+    const canonical = changeMeeting(meeting, current => {
+      const projection = { ...current };
+      if (current.calendarRevision === revision) current.announcementStarted = true;
+      return projection;
+    });
+    if (!canonical || canonical.calendarRevision !== revision) return;
+    const id = await discord.announcement(canonical, context, "meeting", prefix, attempt);
+    changeMeeting(meeting, latest => {
+      if (id && (!latest.announcementId || latest.announcementId === canonical.announcementId)) {
+        latest.announcementId = id;
+      }
+      if (id && !canonical.announcementId) latest.announcedAttendanceRevision = canonical.attendanceRevision;
+    });
+  });
+  const finished = withDataStore(db => !!db.prepare("SELECT 1 FROM meeting_jobs WHERE job_key = ? AND finished = 1")
+    .get(announcementKey));
+  if (!finished) return;
   if (meeting.announcementId && meeting.attendanceRevision !== meeting.announcedAttendanceRevision) {
     const kind = meeting.cancelled ? "cancel" : "change";
-    actions.push(runJob(meeting, "Announce meeting change", key + ":change:" + meeting.attendanceRevision, now, async attempt => {
-      await discord.announcement(meeting, context, kind, prefix + ":change", attempt);
-    }));
+    await runJob(meeting, "Announce meeting change", key + ":change:" + meeting.attendanceRevision, now, async attempt => {
+      const latest = getMeeting(meeting);
+      if (latest?.calendarRevision === revision) await discord.announcement(latest, context, kind, prefix + ":change", attempt);
+    });
   }
-  await Promise.all(actions);
-  const finished = withDataStore(db => db.prepare(`
-    SELECT COUNT(*) AS count FROM meeting_jobs WHERE finished = 1 AND job_key IN (?, ?)
-  `).get(prefix + ":event", prefix + ":announce")?.count === 2);
   const changeFinished = !meeting.announcementId || meeting.attendanceRevision === meeting.announcedAttendanceRevision ||
     withDataStore(db => !!db.prepare("SELECT 1 FROM meeting_jobs WHERE job_key = ? AND finished = 1")
       .get(key + ":change:" + meeting.attendanceRevision));
-  if (finished && changeFinished) changeMeeting(meeting, current => {
+  if (changeFinished) changeMeeting(meeting, current => {
     if (current.calendarRevision !== revision) return;
     current.publicationSignature = signature;
     current.announcedAttendanceRevision = meeting.attendanceRevision;
-    if (current.eventId !== meeting.eventId) {
+    if (current.announcementId !== meeting.announcementId) {
       current.calendarRevision++;
       current.updatedAt = now.toISOString();
     }
@@ -296,6 +299,7 @@ export async function runMeetingWorker(discord: MeetingDiscord, now = new Date()
     }) ?? meeting;
     await synchronize(discord, latest, context, now);
     await pickerNotices(discord, latest, context, now);
+    await remindMeetingHost(discord, latest, now);
   }
   const admin = process.env.ADMIN_DISCORD_ID?.trim();
   if (admin) {

@@ -9,7 +9,7 @@ export function applyDiscordRsvp(interaction: RsvpInteraction, scope: { guild: s
   if (interaction.guildId !== scope.guild || !scope.channel || interaction.channelId !== scope.channel) {
     throw new MeetingError("Use the RSVP buttons in the club's announcement channel.", 403);
   }
-  const match = /^dewey-rsvp:(20\d\d-\d\d):(\d{1,10}):(yes|no)$/.exec(interaction.customId);
+  const match = /^dewey-rsvp:(20\d\d-\d\d):(\d{1,10}):(yes|no)(?::[a-f0-9]{24})?$/.exec(interaction.customId);
   const month = match && parseMonth(match[1]);
   if (!match || !month) throw new MeetingError("This RSVP button is invalid.");
   const response = match[3] === "yes" ? "yes" : "no";

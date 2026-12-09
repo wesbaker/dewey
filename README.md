@@ -118,21 +118,33 @@ Open a month’s meeting link from the schedule. The first upcoming reading
 month is marked **Next up**. The assigned picker and
 administrators can save a draft, confirm one restaurant and time, or open native
 Discord polls for multiple options. Past restaurants filter as you type, and
-all date options use the same meeting time.
+all date options use the same meeting time, which defaults to 6:00 PM. After
+you pick a date, each new option starts with a suggested date in the same month.
 Meetings default to two hours and polls to three days with multiple votes allowed.
 Use **Advanced options** to change those settings or select seven days.
 When both polls are needed, Dewey posts the restaurant poll first and the date
-poll second. Each closes on its Discord timer. Dewey syncs finalized tallies,
+poll second. Date options run from earliest to latest. The month page shows
+vote counts and links to Discord to vote. The page refreshes active vote
+counts and highlights each winning option as its poll finishes.
+Under **Manage voting**, pickers can close polls early or cancel voting from
+the same row. Each override row names the poll it changes. Cancel voting
+before editing the options. Each poll closes on its Discord timer. Dewey syncs finalized tallies,
 sends the picker a Discord DM for ties and empty polls, and announces the
 confirmed meeting in the channel once both choices are settled.
 
-Once confirmed, Dewey announces the meeting and creates a Discord event.
-Members use **Yes** or **No** on the announcement to RSVP. The picker uses
+Once confirmed, Dewey posts the meeting date, time, and restaurant in Discord.
+Members use **Attending** or **Not attending** on the announcement to RSVP. The picker uses
 the Yes headcount on the month page to make any restaurant arrangements.
-A change to the start date or time opens a fresh round of RSVPs. Dewey sends
-planning reminders to the picker and uses Discord's event notifications for
-upcoming meetings. Administrators can update meeting details on an existing
-month in **Past picks**.
+A change to the start date or time opens a fresh round of RSVPs. The Discord
+update links directly to the RSVP buttons on the original announcement.
+Once the meeting is confirmed, use **Change meeting** to reopen the planner. Dewey sends
+planning reminders to the picker. The club calendar includes confirmed meetings
+and links to their Discord announcements when available. Administrators can
+update meeting details on an existing month in **Past picks**.
+
+Within 24 hours of a confirmed meeting, Dewey posts once in the meeting
+channel, mentions the current picker, and reports the current **Attending**
+count. Cancelled and past meetings do not send this reminder.
 
 The local meeting preview includes book picks for a confirmed upcoming meeting
 and a past meeting, plus an open month for trying the planner.
@@ -146,11 +158,10 @@ November pick and skips the month if it already has a meeting.
 
 - Set `MEETING_CHANNEL_ID` to the existing book club channel. Grant the bot
   **View Channel**, **Send Messages**, **Send Polls**, **Read Message History**,
-  and **Embed Links** there. Grant it **Create Events** for server events.
-  Give the bot **Manage Events** if it also needs to manage events it does not
-  own. Ensure Discord can deliver DMs from the bot to the picker and admin.
-- Set `MEETING_MEMBER_ROLE_ID` to mention a role when polling opens or a meeting
-  is confirmed, rescheduled, or cancelled. Discord must allow the bot to
+  and **Embed Links** there. Ensure Discord can deliver DMs from the bot to
+  the picker and admin.
+- Set `MEETING_MEMBER_ROLE_ID` to mention a role when a meeting is confirmed,
+  rescheduled, or cancelled. Discord must allow the bot to
   mention that role. The existing gateway receives RSVP button interactions.
 - `MEETING_TIMEZONE` defaults to `America/New_York`. Optional
   `MEETING_RESTAURANT_AREA` defaults to Fredericksburg, Virginia. To enable
@@ -172,7 +183,7 @@ November pick and skips the month if it already has a meeting.
 
 ### Test Discord locally
 
-Use a development bot and a test Discord server so scheduled events and
+Use a development bot and a test Discord server so announcements and
 reminders stay in the test environment. Set both `MEETING_CHANNEL_ID` and
 `REMINDER_CHANNEL_ID` to the test channel. Set `WEB_PUBLIC_URL` to
 `http://127.0.0.1:30002`, register its OAuth callback as described above, and
@@ -187,8 +198,8 @@ Use `/addmember` for the test accounts and `/assign` to give a picker an
 upcoming month. In Dewey, save the book and a meeting draft, then open voting
 with two dates more than three days out. Cast a vote in Discord and use
 **Close early** in Dewey. Verify the winning date, the channel announcement,
-the scheduled event, and the Yes/No RSVP counts. Reschedule once to check that
-Dewey updates the event and asks members to RSVP again.
+and the RSVP counts. Reschedule once to check that Dewey updates the
+original announcement and links to the updated RSVP buttons.
 
 ## Setup
 

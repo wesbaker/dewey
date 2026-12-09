@@ -2,7 +2,7 @@ import { directions, monthKey } from "./planning.js";
 import type { Meeting } from "./store.js";
 
 export type CalendarEntry = { meeting: Meeting; picker?: string; bookTitle?: string; bookAuthor?: string };
-export type CalendarSource = { baseUrl: URL; guildId?: string };
+export type CalendarSource = { baseUrl: URL; guildId?: string; meetingChannelId?: string };
 
 function escapeText(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll("\r\n", "\n").replaceAll("\r", "\n")
@@ -35,11 +35,12 @@ export function calendar(entries: CalendarEntry[], source: CalendarSource): stri
     if (!details) continue;
     const month = monthKey(meeting);
     const page = new URL("/meetings/" + month, source.baseUrl).href;
-    const event = meeting.eventId && source.guildId
-      ? "https://discord.com/events/" + source.guildId + "/" + meeting.eventId : undefined;
+    const announcement = meeting.announcementId && source.guildId && source.meetingChannelId
+      ? "https://discord.com/channels/" + [source.guildId, source.meetingChannelId, meeting.announcementId].join("/")
+      : undefined;
     const title = bookTitle ? "Book Club · " + bookTitle : "Book Club · " + month;
     const description = [bookAuthor && "Author: " + bookAuthor, picker && "Picker: " + picker,
-      details.notes, directions(details.restaurant).preferred, page, event].filter(Boolean).join("\n");
+      details.notes, directions(details.restaurant).preferred, page, announcement].filter(Boolean).join("\n");
     lines.push("BEGIN:VEVENT", "UID:dewey-" + month + "@" + source.baseUrl.hostname,
       "SEQUENCE:" + meeting.calendarRevision, "DTSTAMP:" + stamp(meeting.updatedAt ?? details.start),
       "DTSTART:" + stamp(details.start), "DTEND:" + stamp(Date.parse(details.start) + details.duration * 60_000),

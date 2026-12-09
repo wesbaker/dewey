@@ -236,7 +236,7 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   const discord = {
     bookPick: vi.fn<NonNullable<MeetingDiscord["bookPick"]>>(),
     postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(),
-    announcement: vi.fn(async () => "announcement"), event: vi.fn(async () => "event"), notify: vi.fn(),
+    announcement: vi.fn(async () => "announcement"), notify: vi.fn(),
   };
   await runMeetingWorker(discord);
   await runMeetingWorker(discord);

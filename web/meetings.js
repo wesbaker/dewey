@@ -75,12 +75,12 @@ export function matchingRestaurants(places, query) {
     Number(normalizeRestaurant(a.name).startsWith(normalized)));
 }
 
-function optionList(parent, { heading, addLabel, removeLabel, initial, render, changed }) {
+function optionList(parent, { heading, addLabel, removeLabel, initial, render, changed, newOption = () => ({}) }) {
   const group = el("section", undefined, "planner-list");
   const title = el("h3", heading, "planner-list-title");
   const entries = el("div", undefined, "planner-options");
   const items = [];
-  const append = button("+ " + addLabel, () => add({}, true));
+  const append = button("+ " + addLabel, () => add(newOption(items.map(item => item.editor.value())), true));
   append.className = "planner-add";
 
   function update() {
@@ -262,6 +262,19 @@ function dateField(row, time, clock) {
   };
 }
 
+export function suggestedDate(options) {
+  const picked = options.map(option => option.day).filter(Boolean);
+  const last = picked.at(-1);
+  if (!last) return "";
+  const [year, month, day] = last.split("-").map(Number);
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  for (let offset = 1; offset < days; offset++) {
+    const candidate = last.slice(0, 8) + String((day - 1 + offset) % days + 1).padStart(2, "0");
+    if (!picked.includes(candidate)) return candidate;
+  }
+  return "";
+}
+
 function editor(parent, view, api, save) {
   const plan = view.meeting.plan ?? {};
   const form = el("form", undefined, "meeting-form");
@@ -306,6 +319,10 @@ function editor(parent, view, api, save) {
   dates = optionList(dateGroup, {
     heading: "Dates", addLabel: "Add date", removeLabel: "Remove date",
     initial: unique(previousTimes, item => item.local.split("T")[0]),
+    newOption: options => {
+      const day = suggestedDate(options);
+      return day ? { local: day + "T" + clock.value } : {};
+    },
     render: (row, item) => dateField(row, item, clock), changed: updateAction,
   });
   dateGroup.append(timeGroup);
@@ -366,35 +383,60 @@ function editor(parent, view, api, save) {
   parent.append(form);
 }
 
+const pollNames = { restaurant: "Restaurant poll", time: "Date poll", combined: "Restaurant and date poll" };
+
+function renderPollControls(parent, poll, save, label = "Override result · " + pollNames[poll.kind]) {
+  const controls = el("div", undefined, "meeting-links poll-controls");
+  const select = dropdown(controls, label, poll.options.map((option, index) => [poll.candidateIndexes[index], option]),
+    String(poll.selected ?? poll.candidateIndexes[0]));
+  controls.append(button(poll.state === "decision" ? "Confirm choice" : "Apply override", () =>
+    save({ action: "resolve", pollId: poll.id, selected: Number(select.value) })));
+  parent.append(controls);
+}
+
 function renderPoll(parent, poll, view, save) {
-  const name = { restaurant: "Restaurant poll", time: "Date and time poll", combined: "Restaurant and time poll" }[poll.kind];
-  const block = el("section", undefined, "meeting-poll");
-  block.append(el("h3", name));
-  if (poll.closesAt) block.append(el("p", "Closes " + formatMeetingTime(poll.closesAt, view.pollZone)));
-  if (poll.state === "cancelled") block.append(el("p", "Cancelled or replaced"));
-  if (poll.state === "decision") block.append(el("p", "Awaiting picker decision"));
-  if (poll.state === "closing") block.append(el("p", "Final tally pending"));
-  const list = el("ul");
-  poll.options.forEach((option, index) => list.append(el("li", option +
-    (poll.counts ? " · " + poll.counts[index] + " votes" : "") +
-    (poll.selected === index ? " · Selected" : ""))));
-  block.append(list);
-  if (poll.link && poll.state === "open") block.append(link("Vote in Discord", poll.link));
-  if (view.canManage && view.meeting.polls.includes(poll)) {
-    const controls = el("div", undefined, "meeting-links");
-    if (poll.state === "open") controls.append(button("Close early", () => save({ action: "close", pollId: poll.id })));
-    if (["open", "closing", "decision", "resolved"].includes(poll.state)) {
-      const select = dropdown(controls, "Choose the outcome", poll.options.map((option, index) => [index, option]),
-        String(poll.selected ?? 0));
-      controls.append(button("Use this option", () => save({ action: "resolve", pollId: poll.id, selected: Number(select.value) })));
+  const block = el("section", undefined, "meeting-tally");
+  const header = el("header", undefined, "tally-header");
+  header.append(el("h3", pollNames[poll.kind]));
+  const timing = {
+    posting: "Posting to Discord", closing: "Final tally pending",
+    decision: "Picker decision needed", cancelled: "Cancelled or replaced",
+  }[poll.state];
+  if (timing) header.append(el("p", timing));
+  if (poll.state === "open" && poll.closesAt) {
+    header.append(el("p", "Closes " + formatMeetingTime(poll.closesAt, view.pollZone)));
+  }
+  const list = el("ul", undefined, "tally-rows");
+  list.setAttribute("role", "list");
+  poll.options.forEach((option, index) => {
+    const row = el("li");
+    const label = el("span", option);
+    if (poll.selected === poll.candidateIndexes[index]) {
+      row.className = "poll-tally-selected";
+      label.append(el("small", poll.method === "vote" ? "Winner" : "Selected", "poll-selected"));
     }
-    block.append(controls);
+    row.append(label);
+    const count = poll.counts?.[index];
+    if (count !== undefined) {
+      row.append(el("span", count + (count === 1 ? " vote" : " votes"), "tally-count"));
+    }
+    list.append(row);
+  });
+  block.append(header, list);
+  if (poll.link && poll.state === "open") {
+    const voteLink = link("Vote in Discord", poll.link);
+    voteLink.className = "button primary";
+    voteLink.setAttribute("aria-label", "Vote in Discord: " + pollNames[poll.kind]);
+    block.append(voteLink);
+  }
+  if (view.canManage && view.meeting.polls.includes(poll) && poll.state === "decision") {
+    renderPollControls(block, poll, save, "Choose the outcome");
   }
   parent.append(block);
 }
 
 function openMeetingPlanner(container) {
-  const disclosure = container.querySelector(".meeting-disclosure");
+  const disclosure = container.querySelector(".meeting-disclosure:not(.meeting-change-disclosure)");
   const form = disclosure?.querySelector("form");
   if (form) disclosure.replaceWith(form);
 }
@@ -405,7 +447,9 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
   heading.id = "meeting-title";
   const feedback = el("p", undefined, "meeting-feedback");
   feedback.setAttribute("role", "status");
+  let saving = false;
   const save = async (data) => {
+    saving = true;
     const formButtons = [...container.querySelectorAll("button:not(:disabled)")]
       .filter(control => !bookSection.contains(control));
     for (const control of formButtons) control.disabled = true;
@@ -421,6 +465,8 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
       feedback.textContent = error.message;
       feedback.scrollIntoView({ block: "nearest" });
       for (const control of formButtons) control.disabled = false;
+    } finally {
+      saving = false;
     }
   };
   const breadcrumb = el("nav", undefined, "meeting-breadcrumb");
@@ -431,7 +477,8 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
   back.append(arrow, el("span", "Back to schedule", "meeting-back-label"));
   breadcrumb.append(back);
   container.replaceChildren(breadcrumb, heading, el("p", view.picker ? "Picker: " + view.picker : ""), bookSection);
-  if (!view.canManage || view.status !== "Not scheduled") {
+  const voting = view.meeting.polls.some(poll => poll.state !== "resolved");
+  if (!voting && view.status !== "Confirmed" && (!view.canManage || view.status !== "Not scheduled")) {
     container.append(el("p", view.status, "meeting-status"));
   }
   container.append(feedback);
@@ -443,43 +490,95 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
       el("p", [confirmed.restaurant.name, confirmed.restaurant.address].filter(Boolean).join(" · ")));
     inlineLinks(block, [
       ["Directions", view.location?.preferred],
-      ["Discord event", view.meeting.cancelled ? undefined : view.event],
-      [view.meeting.cancelled ? "Discord announcement" : "RSVP in Discord", view.announcement],
+      ["Discord announcement", view.meeting.cancelled ? view.announcement : undefined],
       ["Download .ics", view.meeting.cancelled ? undefined : "/api" + meetingPath(view) + ".ics"],
     ]);
     if (view.rsvp) {
-      block.append(el("h3", "RSVPs"), el("p", view.rsvp.yes + " attending · " + view.rsvp.no +
-        " not attending · " + view.rsvp.awaiting.length + " awaiting response"));
-      if (view.rsvp.attending.length) block.append(el("p", "Attending: " + view.rsvp.attending.join(", ")));
-      if (view.rsvp.awaiting.length) block.append(el("p", "No response: " + view.rsvp.awaiting.join(", ")));
+      const tally = el("section", undefined, "meeting-tally");
+      const header = el("header", undefined, "tally-header");
+      header.append(el("h3", "RSVPs"));
+      const list = el("ul", undefined, "tally-rows");
+      list.setAttribute("role", "list");
+      const { attending, awaiting, yes, no } = view.rsvp;
+      for (const [label, count, names] of [
+        ["Attending", yes, attending], ["Not attending", no], ["Awaiting response", awaiting.length, awaiting],
+      ]) {
+        const row = el("li");
+        const status = el("span", label);
+        if (names?.length) status.append(el("small", names.join(", "), "tally-names"));
+        row.append(status, el("span", String(count), "tally-count"));
+        list.append(row);
+      }
+      tally.append(header, list);
+      if (view.announcement) {
+        const rsvp = link("RSVP in Discord", view.announcement);
+        rsvp.className = "button primary";
+        tally.append(rsvp);
+      }
+      block.append(tally);
     }
     container.append(block);
   }
-  for (const poll of view.meeting.polls) renderPoll(container, poll, view, save);
-  if (view.meeting.archivedPolls.length) {
+  if (voting) {
+    const planning = el("section", undefined, "meeting-voting");
+    planning.append(el("h2", view.status));
+    for (const poll of view.meeting.polls) renderPoll(planning, poll, view, save);
+    if (view.canManage) {
+      const management = el("details", undefined, "poll-management");
+      management.append(el("summary", "Manage voting"));
+      const votingActions = el("div", undefined, "meeting-links poll-voting-actions");
+      const multiplePolls = view.meeting.polls.length > 1;
+      for (const poll of view.meeting.polls.filter(poll => poll.state === "open")) {
+        const label = multiplePolls ? "Close " + pollNames[poll.kind].toLowerCase() + " early" : "Close early";
+        votingActions.append(button(label, () => save({ action: "close", pollId: poll.id })));
+      }
+      const cancel = button("Cancel voting", () => {
+        if (window.confirm("Cancel the active polls?")) save({ action: "cancel-polls" });
+      });
+      cancel.className = "destructive";
+      votingActions.append(cancel);
+      management.append(votingActions);
+      for (const poll of view.meeting.polls) {
+        if (["open", "closing", "resolved"].includes(poll.state)) {
+          renderPollControls(management, poll, save);
+        }
+      }
+      planning.append(management);
+    }
+    container.append(planning);
+  }
+  const pastPolls = voting ? view.meeting.archivedPolls : [...view.meeting.polls, ...view.meeting.archivedPolls];
+  if (pastPolls.length) {
     const history = el("details");
     history.append(el("summary", "Past polls"));
-    for (const poll of view.meeting.archivedPolls) renderPoll(history, poll, view, save);
+    for (const poll of pastPolls) {
+      renderPoll(history, poll, view, save);
+      if (view.canManage && view.meeting.polls.includes(poll)) {
+        renderPollControls(history, poll, save);
+      }
+    }
     container.append(history);
   }
   if (view.canManage) {
-    if (!view.book && view.status === "Not scheduled" && !view.historicalOnly && !view.meeting.plan) {
+    if (!voting && confirmed && !view.historicalOnly) {
+      const planning = el("details", undefined, "meeting-disclosure meeting-change-disclosure");
+      planning.append(el("summary", "Change meeting"));
+      editor(planning, view, api, save);
+      container.append(planning);
+    } else if (!voting && !view.book && view.status === "Not scheduled" && !view.historicalOnly && !view.meeting.plan) {
       const planning = el("details", undefined, "meeting-disclosure");
       planning.append(el("summary", "Plan the meeting"));
       editor(planning, view, api, save);
       container.append(planning);
-    } else {
+    } else if (!voting) {
       editor(container, view, api, save);
     }
-    if (view.meeting.polls.some(poll => poll.state !== "resolved")) {
-      container.append(button("Cancel voting", () => {
-        if (window.confirm("Cancel the active polls?")) save({ action: "cancel-polls" });
-      }));
-    }
     if (confirmed && !view.meeting.cancelled) {
-      container.append(button("Cancel meeting", () => {
+      const cancel = button("Cancel meeting", () => {
         if (window.confirm("Cancel this meeting?")) save({ action: "cancel" });
-      }));
+      });
+      cancel.className = "destructive";
+      container.append(cancel);
     }
   }
   if (view.delivery?.length) {
@@ -489,4 +588,27 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
     container.append(failures);
   }
   container.hidden = false;
+  const polls = view.meeting.polls;
+  if (polls.some(poll => ["posting", "open", "closing"].includes(poll.state))) {
+    const interval = polls.some(poll => poll.state === "closing" || poll.state === "posting") ? 3_000 : 15_000;
+    const canRefresh = () => feedback.isConnected && !saving && !document.hidden &&
+      !bookSection.contains(document.activeElement) && !container.querySelector(".poll-management[open]");
+    const refresh = async () => {
+      if (!feedback.isConnected) return;
+      if (canRefresh()) {
+        try {
+          const next = await api("/api" + meetingPath(view), { cache: "no-store" });
+          if (canRefresh() && (next.meeting.revision !== view.meeting.revision ||
+              JSON.stringify(next.meeting.polls) !== JSON.stringify(polls))) {
+            meetingPage(container, next, api, next.canPickBook === view.canPickBook ? bookSection : undefined);
+            return;
+          }
+        } catch (error) {
+          if (error.status === 401 || error.status === 403) return;
+        }
+      }
+      setTimeout(refresh, interval);
+    };
+    setTimeout(refresh, interval);
+  }
 }
