@@ -108,7 +108,8 @@ Omit `WEB_PUBLIC_URL` to run in bot-only mode.
 
 ## Meeting coordination
 
-Open **Meeting details** from the schedule. The assigned picker and
+Open a month’s meeting link from the schedule. The first upcoming reading
+month is marked **Next up**. The assigned picker and
 administrators can save a draft, confirm one restaurant and time, or open native
 Discord polls for multiple options. Past restaurants filter as you type, and
 all date options use the same meeting time.

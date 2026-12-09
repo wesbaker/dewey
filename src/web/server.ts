@@ -85,8 +85,6 @@ export function bookClubView(schedule: Schedule, memberId: string, now = current
     upcoming: rows.filter((slot) => compareSlots(slot, now) >= 0),
     history: rows.filter((slot) => (slot.hasPick || slot.meeting?.start || slot.meeting?.status === "Cancelled") &&
       compareSlots(slot, now) < 0).reverse(),
-    nextMeeting: rows.filter(slot => slot.meeting?.start && Date.parse(slot.meeting.start) > Date.now())
-      .sort((a, b) => a.meeting!.start!.localeCompare(b.meeting!.start!))[0],
   };
 }
 

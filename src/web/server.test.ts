@@ -173,6 +173,7 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   expect(page.status).toBe(200);
   expect(page.body).toContain('id="meeting"');
   expect(page.body).not.toContain('id="historical-month"');
+  expect(page.body).not.toContain('id="next-meeting"');
   expect(page.body).toContain('href="/#schedule"');
   expect(page.body).toContain('href="/#pick"');
   expect(page.body).toContain('href="/#history"');
@@ -191,9 +192,13 @@ it("gates the schedule and writes only the signed-in member's assignment", async
     ...meetingOptions, body: { action: "reservation", revision: 1, status: "needed" },
   })).status).toBe(400);
   const club = JSON.parse((await request("/api/club", { cookie })).body);
-  expect(club.nextMeeting).toMatchObject({ ...own, bookTitle: "A Psalm for the Wild-Built", bookCoverUrl: previewBooks.upcoming.cover, meeting: {
-    status: "Confirmed", start: confirmed.start, restaurant: "Sample Bistro", directions: expect.stringContaining("Fredericksburg"), yes: 0,
-  } });
+  expect(club).not.toHaveProperty("nextMeeting");
+  expect(club.upcoming).toMatchObject([
+    other,
+    { ...own, bookTitle: "A Psalm for the Wild-Built", bookCoverUrl: previewBooks.upcoming.cover, meeting: {
+      status: "Confirmed", start: confirmed.start, restaurant: "Sample Bistro", directions: expect.stringContaining("Fredericksburg"), yes: 0,
+    } },
+  ]);
   expect(new Date(confirmed.start).getTime()).toBeGreaterThan(Date.now());
   const downloaded = await request(meetingRoute + ".ics", { cookie });
   expect(downloaded.status).toBe(200);

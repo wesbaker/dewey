@@ -51,24 +51,25 @@ function bookLabel(book) {
 function meetingRow(slot, historical) {
   const meeting = slot.meeting;
   const link = element("a", undefined, "meeting-row-link");
+  const agenda = element("div", undefined, "meeting-row-agenda");
   link.href = meetingPath(slot);
+  agenda.append(link);
   if (!meeting?.start) {
-    link.textContent = meeting?.status ?? "Meeting details";
-    return link;
+    link.textContent = meeting?.status ?? (historical ? "Meeting details" : "Not scheduled");
+    return agenda;
   }
 
   const time = element("time", formatMeetingTime(meeting.start, meeting.zone));
   time.dateTime = meeting.start;
   link.append(time);
-  const facts = element("div", undefined, "meeting-row-facts");
-  facts.append(link, element("span", meeting.restaurant, "meeting-row-venue"));
-  if (meeting.status !== "Confirmed") facts.append(element("span", meeting.status, "meeting-row-status"));
-  const agenda = element("div", undefined, "meeting-row-agenda");
-  agenda.append(facts);
+  const meta = element("div", undefined, "meeting-row-meta");
+  meta.append(element("span", meeting.restaurant));
   if (meeting.yes !== undefined) {
     const count = historical ? meeting.yes + " Yes " + (meeting.yes === 1 ? "RSVP" : "RSVPs") : meeting.yes + " attending";
-    agenda.append(element("span", count, "meeting-row-attendance"));
+    meta.append(" ", element("span", count, "meeting-row-attendance"));
   }
+  agenda.append(meta);
+  if (meeting.status !== "Confirmed") agenda.append(element("span", meeting.status, "meeting-row-status"));
   return agenda;
 }
 
@@ -76,9 +77,14 @@ function renderList(id, slots, emptyText) {
   const list = byId(id);
   list.replaceChildren();
   if (!slots.length) list.append(element("li", emptyText, "empty"));
-  for (const slot of slots) {
+  for (const [index, slot] of slots.entries()) {
     const item = element("li", undefined, "book-row");
-    const when = element("span", monthLabel(slot), "month");
+    const when = element("div", undefined, "book-row-month");
+    when.append(element("span", monthLabel(slot), "month"));
+    if (id === "upcoming" && index === 0) {
+      item.classList.add("book-row-next");
+      when.append(element("span", "Next up", "book-row-next-label"));
+    }
     const details = element("div", undefined, "book-details");
     const title = slot.bookTitle || (slot.bookUrl ? "View on Goodreads" : slot.hasPick ? "Book picked" : "Pick pending");
     const book = element(slot.bookUrl ? "a" : "span", title, slot.hasPick ? "book-title" : "pending");
@@ -122,24 +128,6 @@ function renderClub(data) {
   renderList("upcoming", data.upcoming, "No upcoming months are scheduled.");
   renderList("past", data.history, "No past picks yet.");
 
-  const next = byId("next-meeting");
-  next.hidden = !data.nextMeeting;
-  if (data.nextMeeting) {
-    const upcoming = data.nextMeeting;
-    const heading = element("h2", "Next meeting");
-    const when = element("p", formatMeetingTime(upcoming.meeting.start, upcoming.meeting.zone) +
-      " · " + upcoming.meeting.restaurant);
-    const details = element("a", upcoming.bookTitle || "Meeting details");
-    details.href = meetingPath(upcoming);
-    const links = element("div", undefined, "meeting-links");
-    links.append(details);
-    if (upcoming.meeting.directions) {
-      const directions = element("a", "Directions");
-      directions.href = upcoming.meeting.directions;
-      links.append(directions);
-    }
-    next.replaceChildren(heading, when, links);
-  }
   byId("calendar-subscription").hidden = !data.calendarUrl;
   if (data.calendarUrl) byId("calendar-url").value = data.calendarUrl;
 
