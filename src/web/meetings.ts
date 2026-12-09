@@ -28,7 +28,7 @@ export function meetingSummary(meeting: Meeting) {
     status: status(meeting), start: meeting.cancelled ? undefined : meeting.confirmed?.start,
     zone: meeting.confirmed?.zone, restaurant: meeting.confirmed?.restaurant.name,
     directions: meeting.confirmed && meetingDirections(meeting.confirmed.restaurant)?.preferred,
-    yes: Object.values(meeting.responses).filter(response => response === "yes").length,
+    yes: meeting.historical ? undefined : Object.values(meeting.responses).filter(response => response === "yes").length,
   };
 }
 

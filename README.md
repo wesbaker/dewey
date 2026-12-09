@@ -125,6 +125,9 @@ planning reminders to the picker and uses Discord's event notifications for
 upcoming meetings. Administrators can update meeting details on an existing
 month in **Past picks**.
 
+The local meeting preview includes book picks for a confirmed upcoming meeting
+and a past meeting, plus an open month for trying the planner.
+
 To record the known December 3, 2026 meetup at 6:00 PM at Harry's Alehouse in
 Fredericksburg, run `node --env-file-if-exists=.env dist/scripts/record-november-2026-meeting.js`
 from the deployed checkout after building. It records the meeting under Alan's

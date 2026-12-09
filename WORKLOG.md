@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- Added a confirmed upcoming meeting and book picks for the local preview and web tests. Separated book picks from meeting details in schedule rows and limited the breadcrumb underline to its text.
 - Restored main navigation on meeting pages, added a back arrow to the schedule breadcrumb, and tightened restaurant autocomplete filtering.
 - Switched the planner to one shared meeting time for all date options.
 

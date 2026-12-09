@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { readSchedule, writeSchedule } from "../data.js";
+import { cacheMissingBookCover, readSchedule, writeSchedule } from "../data.js";
+import { emptyMeeting } from "../meetings/store.js";
 import { currentYearMonth, nextActiveYearMonth } from "../rotation.js";
 import { formatSlot, MONTH_CHOICES, type Schedule } from "../types.js";
 import { bookClubView, createWebServer } from "./server.js";
+import { previewBooks, upcomingMeetingPlan } from "./preview-fixtures.js";
 
 const baseUrl = new URL("https://dewey.example.com");
 const server = createWebServer({
@@ -98,6 +100,22 @@ it("sorts upcoming assignments and shows only past months with books", () => {
   expect(MONTH_CHOICES.some((choice) => choice.value === "12")).toBe(false);
 });
 
+it("lists a backfilled meeting without inferring an RSVP count", () => {
+  const month = { year: 2026, month: 11 };
+  const member = { discordId: "111", name: "Alan" };
+  const schedule: Schedule = {
+    members: [member], rotation: [{ ...month, memberId: member.discordId, pin: false }], exclusions: [],
+  };
+  const meeting = { ...emptyMeeting(month), historical: true, confirmed: {
+    start: "2026-12-03T23:00:00.000Z", zone: "America/New_York", duration: 120, notes: "",
+    restaurant: { name: "Harry's Alehouse" },
+  } };
+  const view = bookClubView(schedule, member.discordId, { year: 2026, month: 12 }, [meeting]);
+  expect(view.history[0].meeting).toMatchObject({
+    start: "2026-12-03T23:00:00.000Z", restaurant: "Harry's Alehouse", yes: undefined,
+  });
+});
+
 it("gates the schedule and writes only the signed-in member's assignment", async () => {
   vi.stubEnv("DEWEY_DATA_DIR", directory);
   const now = currentYearMonth();
@@ -106,11 +124,12 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   writeSchedule({
     members: [{ discordId: "111", name: "Alice" }, { discordId: "222", name: "Bob" }],
     rotation: [
-      { ...own, memberId: "111", pin: true },
+      { ...own, memberId: "111", pin: true, bookUrl: previewBooks.upcoming.url, bookTitle: previewBooks.upcoming.title },
       { ...other, memberId: "222", pin: false },
     ],
     exclusions: [],
   });
+  cacheMissingBookCover(previewBooks.upcoming.editionId, previewBooks.upcoming.cover);
 
   expect((await request("/")).body).toContain("Sign in with Discord");
   expect((await request("/healthz")).body).toBe("ok");
@@ -159,23 +178,26 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   expect(page.body).toContain('href="/#history"');
   expect((await request(meetingRoute)).status).toBe(401);
   const meetingOptions = { method: "POST", cookie, origin: baseUrl.origin };
-  const plan = { restaurants: [{ name: "Diner", address: "Main Street" }],
-    times: [{ local: key + "-20T19:00" }] };
+  const plan = upcomingMeetingPlan(own);
   const meeting = await request(meetingRoute, {
     ...meetingOptions, body: { action: "publish", revision: 0, plan },
   });
   expect(meeting.status).toBe(200);
-  expect(JSON.parse(meeting.body).meeting.confirmed.restaurant.name).toBe("Diner");
+  const { confirmed } = JSON.parse(meeting.body).meeting;
+  expect(confirmed.restaurant).toEqual({ name: "Sample Bistro", address: "100 Sample Street, Fredericksburg, VA" });
   expect(JSON.parse(meeting.body).meeting).not.toHaveProperty("reservation");
   expect(JSON.parse(meeting.body).rsvp).toMatchObject({ yes: 0, no: 0 });
   expect((await request(meetingRoute, {
     ...meetingOptions, body: { action: "reservation", revision: 1, status: "needed" },
   })).status).toBe(400);
-  expect(JSON.parse((await request("/api/club", { cookie })).body).upcoming)
-    .toContainEqual(expect.objectContaining({ meeting: expect.objectContaining({ status: "Confirmed" }) }));
+  const club = JSON.parse((await request("/api/club", { cookie })).body);
+  expect(club.nextMeeting).toMatchObject({ ...own, bookTitle: "A Psalm for the Wild-Built", bookCoverUrl: previewBooks.upcoming.cover, meeting: {
+    status: "Confirmed", start: confirmed.start, restaurant: "Sample Bistro", directions: expect.stringContaining("Fredericksburg"), yes: 0,
+  } });
+  expect(new Date(confirmed.start).getTime()).toBeGreaterThan(Date.now());
   const downloaded = await request(meetingRoute + ".ics", { cookie });
   expect(downloaded.status).toBe(200);
-  expect(downloaded.body).toContain(String.raw`LOCATION:Diner\, Main Street`);
+  expect(downloaded.body).toContain(String.raw`LOCATION:Sample Bistro\, 100 Sample Street\, Fredericksburg\, VA`);
   expect((await request(meetingRoute, { ...meetingOptions, body: { action: "cancel", revision: 0 } })).status).toBe(409);
   expect((await request("/calendar/" + "x".repeat(35) + ".ics")).status).toBe(404);
   const publicFeed = await request("/calendar/test-token-for-dewey-calendar-export.ics");

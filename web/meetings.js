@@ -414,10 +414,10 @@ export function meetingPage(container, view, api) {
   };
   const breadcrumb = el("nav", undefined, "meeting-breadcrumb");
   breadcrumb.setAttribute("aria-label", "Breadcrumb");
-  const back = link("Back to schedule", "/#schedule");
-  const arrow = el("span", "←");
+  const back = link(undefined, "/#schedule");
+  const arrow = el("span", "←", "meeting-back-arrow");
   arrow.setAttribute("aria-hidden", "true");
-  back.prepend(arrow);
+  back.append(arrow, el("span", "Back to schedule", "meeting-back-label"));
   breadcrumb.append(back);
   container.replaceChildren(breadcrumb, heading,
     el("p", view.picker ? "Picker: " + view.picker : ""), el("p", view.status, "meeting-status"), feedback);

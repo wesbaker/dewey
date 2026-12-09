@@ -48,6 +48,30 @@ function bookLabel(book) {
   return row;
 }
 
+function meetingRow(slot, historical) {
+  const meeting = slot.meeting;
+  const link = element("a", undefined, "meeting-row-link");
+  link.href = meetingPath(slot);
+  if (!meeting?.start) {
+    link.textContent = meeting?.status ?? "Meeting details";
+    return link;
+  }
+
+  const time = element("time", formatMeetingTime(meeting.start, meeting.zone));
+  time.dateTime = meeting.start;
+  link.append(time);
+  const facts = element("div", undefined, "meeting-row-facts");
+  facts.append(link, element("span", meeting.restaurant, "meeting-row-venue"));
+  if (meeting.status !== "Confirmed") facts.append(element("span", meeting.status, "meeting-row-status"));
+  const agenda = element("div", undefined, "meeting-row-agenda");
+  agenda.append(facts);
+  if (meeting.yes !== undefined) {
+    const count = historical ? meeting.yes + " Yes " + (meeting.yes === 1 ? "RSVP" : "RSVPs") : meeting.yes + " attending";
+    agenda.append(element("span", count, "meeting-row-attendance"));
+  }
+  return agenda;
+}
+
 function renderList(id, slots, emptyText) {
   const list = byId(id);
   list.replaceChildren();
@@ -67,8 +91,8 @@ function renderList(id, slots, emptyText) {
       if (slot.bookCoverUrl) {
         const image = element("img");
         image.alt = "";
-        image.width = 36;
-        image.height = 54;
+        image.width = 42;
+        image.height = 63;
         image.loading = "lazy";
         image.decoding = "async";
         image.referrerPolicy = "no-referrer";
@@ -78,15 +102,10 @@ function renderList(id, slots, emptyText) {
       }
       pick.append(cover);
     }
-    const meeting = element("a", slot.meeting?.status ?? "Meeting details", "meeting-row-link");
-    meeting.href = meetingPath(slot);
-    details.append(meeting);
-    if (slot.meeting?.start) {
-      details.append(element("span", formatMeetingTime(slot.meeting.start, slot.meeting.zone) + " · " +
-        slot.meeting.restaurant + " · " + slot.meeting.yes + " attending"));
-    }
     pick.append(details);
-    item.append(when, pick);
+    const content = element("div", undefined, "book-row-content");
+    content.append(pick, meetingRow(slot, id === "past"));
+    item.append(when, content);
     list.append(item);
   }
 }
@@ -113,12 +132,12 @@ function renderClub(data) {
     const details = element("a", upcoming.bookTitle || "Meeting details");
     details.href = meetingPath(upcoming);
     const links = element("div", undefined, "meeting-links");
-  links.append(details);
-  if (upcoming.meeting.directions) {
-    const directions = element("a", "Directions");
-    directions.href = upcoming.meeting.directions;
-    links.append(directions);
-  }
+    links.append(details);
+    if (upcoming.meeting.directions) {
+      const directions = element("a", "Directions");
+      directions.href = upcoming.meeting.directions;
+      links.append(directions);
+    }
     next.replaceChildren(heading, when, links);
   }
   byId("calendar-subscription").hidden = !data.calendarUrl;
