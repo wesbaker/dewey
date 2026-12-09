@@ -59,6 +59,8 @@ Sign in with Discord using an account registered in Dewey with `/addmember`.
 Members can view the schedule and past books. Open a month from its schedule
 row to pick a book and plan its meeting. For a current or upcoming month
 assigned to you, **Change book** reopens the picker after a book has been saved.
+A fresh month keeps **Plan the meeting** collapsed so you can save the book by
+itself or open the planner immediately. Saved meeting drafts open automatically.
 A Goodreads title search shows matching books with cover thumbnails
 when available. You can also paste a Goodreads book page URL and preview it
 before saving. If Goodreads metadata is unavailable, you can still save the

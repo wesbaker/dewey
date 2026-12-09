@@ -88,6 +88,7 @@ section { scroll-margin-top: 1rem; }
 .meeting-row-attendance::before { content: "·"; margin-inline: .45em; color: var(--muted); }
 .empty { padding-block: 1rem; color: var(--muted); }
 .month-book { max-width: 36rem; }
+.month-book-hint { color: var(--muted); font-size: .92rem; }
 .month-book form, .selection, .pick-status { margin-top: 1.1rem; }
 .month-book-current { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .month-book-current:empty { display: none; }
@@ -137,6 +138,9 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .meeting-feedback:empty { display: none; }
 .meeting-form, .meeting-poll { border-block-start: 1px solid var(--line); padding-block: 1rem; }
 .meeting-form { padding-block-start: 1.5rem; }
+.meeting-disclosure { border-block-start: 1px solid var(--line); padding-block-start: .85rem; }
+.meeting-disclosure > summary { color: var(--green); font: 600 2.05rem/1.2 var(--serif); cursor: pointer; }
+.meeting-disclosure > .meeting-form { margin-block: 0; padding-block-start: .15rem; border: 0; }
 .meeting-field { display: block; margin: 0; }
 .meeting-field input:not([type=checkbox]), .meeting-field select { display: block; width: 100%; margin-top: .3rem; }
 .planner-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; margin-block: 1.35rem; }

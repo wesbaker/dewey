@@ -29,11 +29,12 @@ function bookLabel(book, linked = false) {
 export function monthBook(view, api) {
   const section = element("section", undefined, "month-book");
   const heading = element("h2");
+  const hint = element("p", "You can save your book now and plan the meeting later.", "month-book-hint");
   const current = element("div", undefined, "month-book-current");
   const status = element("p", undefined, "pick-status");
   status.setAttribute("role", "status");
   status.hidden = true;
-  section.append(heading, current, status);
+  section.append(heading, hint, current, status);
   let book = view.book;
   let canEdit = view.canPickBook;
   let selectedBook;
@@ -49,6 +50,7 @@ export function monthBook(view, api) {
   change.href = "#book-editor";
   function showCurrent() {
     heading.textContent = book || !canEdit ? "Book" : "Pick a book";
+    hint.hidden = !!book || !canEdit || !view.canManage || view.status !== "Not scheduled" || !!view.meeting.plan;
     current.replaceChildren();
     if (book) {
       current.append(bookLabel(book, true));

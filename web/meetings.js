@@ -262,10 +262,12 @@ function dateField(row, time, clock) {
   };
 }
 
-function editor(parent, view, api, save) {
+function editor(parent, view, api, save, showHeading = true) {
   const plan = view.meeting.plan ?? {};
   const form = el("form", undefined, "meeting-form");
-  form.append(el("h2", view.historicalOnly ? "Historical meeting" : "Plan the meeting"));
+  const title = view.historicalOnly ? "Historical meeting" : "Plan the meeting";
+  if (showHeading) form.append(el("h2", title));
+  form.setAttribute("aria-label", title);
   const publish = button("Confirm meeting", null, "submit");
   publish.value = view.historicalOnly ? "backfill" : "publish";
   publish.className = "primary";
@@ -454,7 +456,14 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
     container.append(history);
   }
   if (view.canManage) {
-    editor(container, view, api, save);
+    if (view.status === "Not scheduled" && !view.historicalOnly && !view.meeting.plan) {
+      const planning = el("details", undefined, "meeting-disclosure");
+      planning.append(el("summary", "Plan the meeting"));
+      editor(planning, view, api, save, false);
+      container.append(planning);
+    } else {
+      editor(container, view, api, save);
+    }
     if (view.meeting.polls.some(poll => poll.state !== "resolved")) {
       container.append(button("Cancel voting", () => {
         if (window.confirm("Cancel the active polls?")) save({ action: "cancel-polls" });
