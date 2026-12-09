@@ -110,7 +110,8 @@ Omit `WEB_PUBLIC_URL` to run in bot-only mode.
 
 Open **Meeting details** from the schedule. The assigned picker and
 administrators can save a draft, confirm one restaurant and time, or open native
-Discord polls for multiple options. Past restaurants appear as you type.
+Discord polls for multiple options. Past restaurants filter as you type, and
+all date options use the same meeting time.
 Meetings default to two hours and polls to three days with multiple votes allowed.
 Use **Advanced options** to change those settings or select seven days.
 Paired polls close on their Discord timers. Dewey syncs finalized tallies and

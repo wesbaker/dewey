@@ -91,11 +91,15 @@ function renderList(id, slots, emptyText) {
   }
 }
 
-function renderClub(data) {
-  byId("club").hidden = false;
+function renderAccount(data) {
   byId("navigation").hidden = false;
   byId("account").hidden = false;
   byId("member").textContent = data.name;
+}
+
+function renderClub(data) {
+  byId("club").hidden = false;
+  renderAccount(data);
   renderList("upcoming", data.upcoming, "No upcoming months are scheduled.");
   renderList("past", data.history, "No past picks yet.");
 
@@ -271,9 +275,8 @@ if (monthPage) {
 try {
   const data = await api("/api/club");
   if (monthPage) {
-    byId("account").hidden = false;
-    byId("member").textContent = data.name;
     meetingPage(byId("meeting"), await api("/api" + monthPage[0]), api);
+    renderAccount(data);
   } else renderClub(data);
   byId("status").hidden = true;
 } catch (error) {

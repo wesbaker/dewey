@@ -1,5 +1,10 @@
 # Worklog
 
+## 2026-12-09
+
+- Restored main navigation on meeting pages, added a back arrow to the schedule breadcrumb, and tightened restaurant autocomplete filtering.
+- Switched the planner to one shared meeting time for all date options.
+
 ## 2026-12-08
 
 - Simplified the planner to separate restaurant and date lists, inline past-restaurant autocomplete, and advanced voting and duration settings. Removed the standalone historical form from the schedule.

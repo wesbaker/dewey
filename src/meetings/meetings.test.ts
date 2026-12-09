@@ -59,6 +59,16 @@ it("defaults both separate ballots to multiple choices for three days", () => {
   expect(() => parsePlan({ restaurants, times, pollDays: 5 })).toThrow(/3 or 7 days/);
 });
 
+it("uses one local time for all proposed meeting dates", () => {
+  const shared = parsePlan({
+    restaurants: [restaurant], dates: [{ day: "2027-01-10" }, { day: "2027-01-11" }], time: "18:30",
+  });
+  expect(shared.times.map(({ local }) => local)).toEqual(["2027-01-10T18:30", "2027-01-11T18:30"]);
+  expect(planPolls(shared).map(({ kind }) => kind)).toEqual(["time"]);
+  expect(() => parsePlan({ restaurants: [restaurant], dates: [{ day: "2027-01-10" }], time: "" }))
+    .toThrow(/date and time/);
+});
+
 it("requires an explicit choice for DST folds and rejects nonexistent local times", () => {
   expect(() => meetingTime("2027-03-14T02:15", "America/New_York")).toThrow(/does not exist/i);
   expect(() => meetingTime("2027-11-07T01:30", "America/New_York")).toThrow(/occurs twice/i);

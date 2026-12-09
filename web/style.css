@@ -116,6 +116,9 @@ button:disabled { opacity: 0.6; cursor: wait; }
 }
 #next-meeting h2, #meeting h2 { margin-block: 0 .55rem; }
 #meeting { max-width: 48rem; padding-block: 1.25rem; }
+.meeting-breadcrumb { margin-bottom: .5rem; }
+.meeting-breadcrumb a { display: inline-flex; align-items: center; gap: .4rem; }
+.meeting-breadcrumb span { font-size: 1.1rem; line-height: 1; }
 .meeting-links, .meeting-book { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; }
 .meeting-book { margin: .75rem 0; }
 .meeting-book img { object-fit: cover; }
@@ -129,7 +132,7 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .planner-options { display: grid; gap: .45rem; }
 .planner-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem; align-items: start; }
 .planner-option input { width: 100%; }
-.planner-date-time { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: .4rem; }
+.planner-clock { margin-top: .45rem; max-width: 10rem; }
 .planner-restaurant { position: relative; min-width: 0; }
 .planner-remove { min-width: 2rem; padding-inline: 0; border-color: transparent; color: var(--muted); background: transparent; }
 .planner-remove, .planner-add { font-size: .9rem; }

@@ -57,6 +57,22 @@ function inlineLinks(container, entries) {
 
 let nextSuggestionId = 0;
 
+function normalizeRestaurant(text) {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase()
+    .replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export function matchingRestaurants(places, query) {
+  const normalized = normalizeRestaurant(query);
+  if (!normalized) return [];
+  const words = normalized.split(" ");
+  return places.filter(place => {
+    const name = normalizeRestaurant(place.name);
+    return words.every(word => name.includes(word));
+  }).sort((a, b) => Number(normalizeRestaurant(b.name).startsWith(normalized)) -
+    Number(normalizeRestaurant(a.name).startsWith(normalized)));
+}
+
 function optionList(parent, { heading, addLabel, removeLabel, initial, render, changed }) {
   const group = el("section", undefined, "planner-list");
   const title = el("h3", heading, "planner-list-title");
@@ -129,8 +145,6 @@ function restaurantFields(row, restaurant, view, api) {
   let active = -1;
   let timer;
   let generation = 0;
-  const normalized = text => text.trim().toLocaleLowerCase();
-
   function close() {
     clearTimeout(timer);
     generation++;
@@ -145,15 +159,16 @@ function restaurantFields(row, restaurant, view, api) {
     close();
     name.dispatchEvent(new Event("change", { bubbles: true }));
   }
-  function show(options, google) {
+  function show(options, google, preserveSelection = false) {
+    const previouslyActive = preserveSelection ? results[active] : undefined;
     results = options;
-    active = -1;
+    active = options.indexOf(previouslyActive);
     name.removeAttribute("aria-activedescendant");
     list.replaceChildren(...options.map((option, i) => {
       const item = el("li");
       item.id = list.id + "-" + i;
       item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", "false");
+      item.setAttribute("aria-selected", String(i === active));
       item.append(el("span", option.value.name), el("small", option.subtitle));
       item.addEventListener("click", () => choose(option));
       return item;
@@ -168,28 +183,28 @@ function restaurantFields(row, restaurant, view, api) {
     }
     popup.hidden = !options.length;
     name.setAttribute("aria-expanded", String(!popup.hidden));
+    if (active >= 0) name.setAttribute("aria-activedescendant", list.children[active].id);
   }
   function suggest() {
     clearTimeout(timer);
     const request = ++generation;
-    const query = normalized(name.value);
-    const past = view.restaurants.filter(item => normalized(item.name).includes(query))
-      .sort((a, b) => Number(normalized(b.name).startsWith(query)) - Number(normalized(a.name).startsWith(query)));
+    const query = normalizeRestaurant(name.value);
+    const past = matchingRestaurants(view.restaurants, query);
     const local = past.slice(0, 5).map(value => ({ value, subtitle: value.address || "Past meeting" }));
     show(local, []);
-    if (selected.name !== name.value) selected = {};
-    if (!view.lookup || query.length < 3 || past.some(item => normalized(item.name) === query)) return;
+    if (normalizeRestaurant(selected.name ?? "") !== query) selected = {};
+    if (!view.lookup || query.length < 3 || past.some(item => normalizeRestaurant(item.name) === query)) return;
     timer = setTimeout(async () => {
       try {
         const response = await api("/api" + meetingPath(view) + "/restaurants?q=" + encodeURIComponent(name.value.trim()));
         if (request !== generation || document.activeElement !== name || !row.isConnected) return;
-        const places = response.candidates.filter(candidate =>
+        const places = matchingRestaurants(response.candidates, query).filter(candidate =>
           !past.some(item => item.placeId && item.placeId === candidate.id));
         const options = places.map(place => ({ value: { name: place.name, placeId: place.id }, subtitle: place.address }));
-        if (response.strong && !selected.name && normalized(response.strong.name) === query) {
+        if (response.strong && !selected.name && normalizeRestaurant(response.strong.name) === query) {
           selected = { name: name.value, placeId: response.strong.id };
         }
-        show([...local, ...options], places);
+        show([...local, ...options], places, true);
       } catch {
         // A saved venue or a typed name can be used independently of lookup.
       }
@@ -223,32 +238,24 @@ function restaurantFields(row, restaurant, view, api) {
     label: index => name.setAttribute("aria-label", "Restaurant " + index),
     value: () => {
       const text = name.value.trim();
-      const exactPast = view.restaurants.filter(item => normalized(item.name) === normalized(text));
-      const match = normalized(selected.name ?? "") === normalized(text) ? selected
+      const exactPast = view.restaurants.filter(item => normalizeRestaurant(item.name) === normalizeRestaurant(text));
+      const match = normalizeRestaurant(selected.name ?? "") === normalizeRestaurant(text) ? selected
         : exactPast.length === 1 ? exactPast[0] : undefined;
       return { ...match, name: text };
     },
   };
 }
 
-function timeFields(row, time, view) {
-  const controls = el("div", undefined, "planner-date-time");
+function dateField(row, time, clock) {
   const date = el("input");
   date.type = "date";
-  const clock = el("input");
-  clock.type = "time";
   const [day, hours] = time.local?.split("T") ?? [];
   date.value = day ?? "";
-  clock.value = hours ?? view.defaultTime;
-  controls.append(date, clock);
-  row.append(controls);
+  row.append(date);
   return {
     control: date,
-    label: index => {
-      date.setAttribute("aria-label", "Date " + index);
-      clock.setAttribute("aria-label", "Time " + index);
-    },
-    value: () => ({ local: date.value && clock.value ? date.value + "T" + clock.value : "",
+    label: index => date.setAttribute("aria-label", "Date " + index),
+    value: () => ({ day: date.value,
       fold: date.value === day && clock.value === hours ? time.fold ?? "earlier" : "earlier" }),
   };
 }
@@ -261,9 +268,9 @@ function editor(parent, view, api, save) {
   publish.value = view.historicalOnly ? "backfill" : "publish";
   publish.className = "primary";
   let restaurants = () => [];
-  let times = () => [];
+  let dates = () => [];
   function selectedOptions() {
-    return { restaurants: restaurants().filter(item => item.name), times: times().filter(item => item.local) };
+    return { restaurants: restaurants().filter(item => item.name), dates: dates().filter(item => item.day) };
   }
   function updateAction() {
     if (view.historicalOnly) {
@@ -271,11 +278,13 @@ function editor(parent, view, api, save) {
       return;
     }
     const options = selectedOptions();
-    publish.textContent = options.restaurants.length > 1 || options.times.length > 1 ? "Open voting" : "Confirm meeting";
+    publish.textContent = options.restaurants.length > 1 || options.dates.length > 1 ? "Open voting" : "Confirm meeting";
   }
 
   const unique = (items, key) => [...new Map(items.map(item => [key(item), item])).values()];
   const groups = el("div", undefined, "planner-groups");
+  const previousTimes = plan.combinations?.length ? plan.combinations.map(item => item.time) : plan.times ?? [];
+  const sharedTime = previousTimes[0]?.local.split("T")[1] ?? view.defaultTime;
   if (plan.combinations?.length) {
     form.append(el("p", "Review these restaurant and time options before opening a new vote."));
   }
@@ -286,11 +295,17 @@ function editor(parent, view, api, save) {
       : plan.restaurants ?? [],
     render: (row, item) => restaurantFields(row, item, view, api), changed: updateAction,
   });
-  times = optionList(groups, {
-    heading: "Dates and times", addLabel: "Add date", removeLabel: "Remove date",
-    initial: plan.combinations?.length ? unique(plan.combinations.map(item => item.time), item => item.start) : plan.times ?? [],
-    render: (row, item) => timeFields(row, item, view), changed: updateAction,
+  const dateGroup = el("div");
+  const timeGroup = el("div", undefined, "planner-clock");
+  const clock = input(timeGroup, "Meeting time", "time", sharedTime);
+  clock.required = true;
+  dates = optionList(dateGroup, {
+    heading: "Dates", addLabel: "Add date", removeLabel: "Remove date",
+    initial: unique(previousTimes, item => item.local.split("T")[0]),
+    render: (row, item) => dateField(row, item, clock), changed: updateAction,
   });
+  dateGroup.append(timeGroup);
+  groups.append(dateGroup);
   form.append(groups);
 
   const advanced = el("details", undefined, "planner-advanced");
@@ -338,7 +353,7 @@ function editor(parent, view, api, save) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     save({ action: event.submitter?.value ?? publish.value, plan: {
-      ...selectedOptions(), zone: plan.zone ?? view.defaultZone, duration: Math.round(Number(duration.value) * 60),
+      ...selectedOptions(), time: clock.value, zone: plan.zone ?? view.defaultZone, duration: Math.round(Number(duration.value) * 60),
       pollDays: Number(new FormData(form).get("poll-days")),
       restaurantMulti: restaurantMulti.checked, timeMulti: timeMulti.checked,
     } });
@@ -397,7 +412,14 @@ export function meetingPage(container, view, api) {
       for (const control of formButtons) control.disabled = false;
     }
   };
-  container.replaceChildren(link("Back to schedule", "/#schedule"), heading,
+  const breadcrumb = el("nav", undefined, "meeting-breadcrumb");
+  breadcrumb.setAttribute("aria-label", "Breadcrumb");
+  const back = link("Back to schedule", "/#schedule");
+  const arrow = el("span", "←");
+  arrow.setAttribute("aria-hidden", "true");
+  back.prepend(arrow);
+  breadcrumb.append(back);
+  container.replaceChildren(breadcrumb, heading,
     el("p", view.picker ? "Picker: " + view.picker : ""), el("p", view.status, "meeting-status"), feedback);
   if (view.book) {
     const row = el("div", undefined, "meeting-book");

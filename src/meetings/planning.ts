@@ -133,7 +133,15 @@ export function parsePlan(value: unknown): Plan {
     return { restaurant: parseRestaurant(option.restaurant), time: time(option.time) };
   }, option => restaurantKey(option.restaurant) + "|" + option.time.start);
   const restaurants = list(row.restaurants, parseRestaurant, restaurantKey);
-  const times = list(row.times, time, option => option.start);
+  if (row.dates !== undefined && row.times !== undefined) {
+    throw new MeetingError("Choose dates with a shared time or provide complete time options.");
+  }
+  const times = row.dates === undefined
+    ? list(row.times, time, option => option.start)
+    : list(row.dates, value => {
+      const date = object(value);
+      return time({ local: field(date.day, 10) + "T" + field(row.time, 5), fold: date.fold });
+    }, option => option.start);
   if (combinations.length && (restaurants.length || times.length)) {
     throw new MeetingError("Choose separate options or complete restaurant and time combinations.");
   }
