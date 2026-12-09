@@ -1,3 +1,5 @@
+import { formatMeetingTime, meetingPage, meetingPath } from "/meetings.js";
+
 const byId = (id) => document.getElementById(id);
 const monthFormat = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
 const monthLabel = ({ year, month }) => monthFormat.format(new Date(year, month - 1, 1));
@@ -76,6 +78,13 @@ function renderList(id, slots, emptyText) {
       }
       pick.append(cover);
     }
+    const meeting = element("a", slot.meeting?.status ?? "Meeting details", "meeting-row-link");
+    meeting.href = meetingPath(slot);
+    details.append(meeting);
+    if (slot.meeting?.start) {
+      details.append(element("span", formatMeetingTime(slot.meeting.start, slot.meeting.zone) + " · " +
+        slot.meeting.restaurant + " · " + slot.meeting.yes + " attending"));
+    }
     pick.append(details);
     item.append(when, pick);
     list.append(item);
@@ -89,6 +98,25 @@ function renderClub(data) {
   byId("member").textContent = data.name;
   renderList("upcoming", data.upcoming, "No upcoming months are scheduled.");
   renderList("past", data.history, "No past picks yet.");
+  byId("historical-month").hidden = !data.members;
+
+  const next = byId("next-meeting");
+  next.hidden = !data.nextMeeting;
+  if (data.nextMeeting) {
+    const upcoming = data.nextMeeting;
+    const heading = element("h2", "Next meeting");
+    const when = element("p", formatMeetingTime(upcoming.meeting.start, upcoming.meeting.zone) +
+      " · " + upcoming.meeting.restaurant);
+    const details = element("a", upcoming.bookTitle || "Meeting details");
+    details.href = meetingPath(upcoming);
+    const directions = element("a", "Directions");
+    directions.href = upcoming.meeting.directions;
+    const links = element("div", undefined, "meeting-links");
+    links.append(details, directions);
+    next.replaceChildren(heading, when, links);
+  }
+  byId("calendar-subscription").hidden = !data.calendarUrl;
+  if (data.calendarUrl) byId("calendar-url").value = data.calendarUrl;
 
   const select = byId("slot");
   const previous = select.value;
@@ -221,8 +249,36 @@ byId("account").addEventListener("submit", async (event) => {
   }
 });
 
+byId("historical-month").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const month = byId("history-month").value;
+  if (month) location.assign("/meetings/" + month);
+});
+
+byId("copy-calendar").addEventListener("click", async () => {
+  const status = byId("calendar-status");
+  try {
+    await navigator.clipboard.writeText(byId("calendar-url").value);
+    status.textContent = "Subscription URL copied.";
+  } catch {
+    byId("calendar-url").select();
+    status.textContent = "Select and copy the subscription URL.";
+  }
+  status.hidden = false;
+});
+
+const monthPage = /^\/meetings\/(20\d\d-\d\d)$/.exec(location.pathname);
+if (monthPage) {
+  const signIn = byId("welcome").querySelector("a");
+  signIn.href = "/auth/discord?month=" + monthPage[1];
+}
 try {
-  renderClub(await api("/api/club"));
+  const data = await api("/api/club");
+  if (monthPage) {
+    byId("account").hidden = false;
+    byId("member").textContent = data.name;
+    meetingPage(byId("meeting"), await api("/api" + monthPage[0]), api);
+  } else renderClub(data);
   byId("status").hidden = true;
 } catch (error) {
   if (error.status === 401 || error.status === 403) {

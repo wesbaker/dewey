@@ -54,6 +54,25 @@ function coverUrl(value: unknown): string | undefined {
   }
 }
 
+function structuredAuthor(html: string): string | undefined {
+  for (const match of html.matchAll(/<script\s+[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const payload = JSON.parse(match[1]);
+      const entries = Array.isArray(payload) ? payload : payload?.["@graph"] ?? [payload];
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        if (entry?.["@type"] !== "Book") continue;
+        const people = Array.isArray(entry.author) ? entry.author : [entry.author];
+        const names = people.flatMap((person: { name?: string } | undefined) =>
+          typeof person?.name === "string" && person.name.trim() ? [person.name.trim()] : []);
+        if (names.length) return names.join(", ").slice(0, 200);
+      }
+    } catch {
+      // Other structured data or the page title can still identify the book.
+    }
+  }
+}
+
 export function parseGoodreadsBookPage(html: string, url: string): GoodreadsBook | undefined {
   const pageTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
   const title = pageTitle && decodeHtml(pageTitle).match(/^(.+?)\s*\|\s*Goodreads$/s)?.[1].trim();
@@ -61,7 +80,8 @@ export function parseGoodreadsBookPage(html: string, url: string): GoodreadsBook
   const imageTag = html.match(/<meta\s+[^>]*(?:property|name)=["']og:image["'][^>]*>/i)?.[0];
   const image = imageTag?.match(/\bcontent=(?:"([^"]*)"|'([^']*)')/i);
   const cover = image ? coverUrl(decodeHtml(image[1] ?? image[2])) : undefined;
-  return { url, title, cover };
+  const author = structuredAuthor(html);
+  return { url, title, cover, ...(author && { author }) };
 }
 
 async function fetchGoodreads(url: string): Promise<Response> {

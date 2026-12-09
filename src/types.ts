@@ -16,6 +16,7 @@ export interface RotationSlot {
   pin: boolean; // true = manually pinned, preserved across /randomize
   bookUrl?: string; // Goodreads URL for the picked book
   bookTitle?: string; // scraped from Goodreads
+  bookAuthor?: string;
   bookCoverUrl?: string; // cached URL, keyed by Goodreads edition
 }
 

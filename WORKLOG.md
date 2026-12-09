@@ -1,5 +1,12 @@
 # Worklog
 
+## 2026-12-08
+
+- Implemented meeting planning, native Discord voting and events, editable RSVP responses, reservation tracking, picker reminders, and a revocable calendar feed.
+- Extended the existing schedule and dark-mode styles with monthly meeting details and administrator backfill.
+
+- Documented the meeting-planning implementation sequence, including SQLite and Discord integration, calendar exports, and Google Places data handling.
+
 ## 2026-12-02
 
 - Added a Discord-authenticated website for upcoming assignments, past picks, and setting a book for your current or future assignments.

@@ -88,7 +88,7 @@ export default {
     }
 
     const book = await getGoodreadsBook(url);
-    if (!updateBookPick(targetSlot, url, book?.title, book?.cover)) {
+    if (!updateBookPick(targetSlot, url, book?.title, book?.cover, book?.author)) {
       await interaction.editReply("That assignment changed while checking Goodreads. Please try again.");
       return;
     }

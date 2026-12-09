@@ -12,6 +12,7 @@ import { bookClubView, createWebServer } from "./server.js";
 const baseUrl = new URL("https://dewey.example.com");
 const server = createWebServer({
   baseUrl, port: 30002, clientSecret: "test-secret", applicationId: "123",
+  calendarToken: "test-token-for-dewey-calendar-export",
 });
 const bookUrl = "https://www.goodreads.com/book/show/123-a-book";
 const bookCoverUrl = "https://m.media-amazon.com/cover.jpg";
@@ -146,6 +147,32 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   expect(session).toContain("Secure");
   const cookie = session.split(";")[0];
   expect(JSON.parse((await request("/api/club", { cookie })).body).name).toBe("Alice");
+
+  const key = `${own.year}-${String(own.month).padStart(2, "0")}`;
+  const meetingRoute = `/api/meetings/${key}`;
+  const page = await request(`/meetings/${key}`);
+  expect(page.status).toBe(200);
+  expect(page.body).toContain('id="meeting"');
+  expect((await request(meetingRoute)).status).toBe(401);
+  const meetingOptions = { method: "POST", cookie, origin: baseUrl.origin };
+  const plan = { restaurants: [{ name: "Diner", address: "Main Street" }],
+    times: [{ local: key + "-20T19:00" }] };
+  const meeting = await request(meetingRoute, {
+    ...meetingOptions, body: { action: "publish", revision: 0, plan },
+  });
+  expect(meeting.status).toBe(200);
+  expect(JSON.parse(meeting.body).meeting.confirmed.restaurant.name).toBe("Diner");
+  expect(JSON.parse((await request("/api/club", { cookie })).body).upcoming)
+    .toContainEqual(expect.objectContaining({ meeting: expect.objectContaining({ status: "Confirmed" }) }));
+  const downloaded = await request(meetingRoute + ".ics", { cookie });
+  expect(downloaded.status).toBe(200);
+  expect(downloaded.body).toContain(String.raw`LOCATION:Diner\, Main Street`);
+  expect((await request(meetingRoute, { ...meetingOptions, body: { action: "cancel", revision: 0 } })).status).toBe(409);
+  expect((await request("/calendar/" + "x".repeat(35) + ".ics")).status).toBe(404);
+  const publicFeed = await request("/calendar/test-token-for-dewey-calendar-export.ics");
+  expect(publicFeed.status).toBe(200);
+  expect(publicFeed.body).toContain("STATUS:CONFIRMED");
+
 
   const lookup = await request("/api/books/search?q=A+Book", { cookie });
   expect(JSON.parse(lookup.body).books[0]).toMatchObject({ url: bookUrl, cover: bookCoverUrl });

@@ -10,6 +10,10 @@ export interface WebConfig {
   port: number;
   applicationId: string;
   clientSecret: string;
+  guildId?: string;
+  meetingChannelId?: string;
+  calendarToken?: string;
+  isAdmin?: (memberId: string) => boolean | Promise<boolean>;
 }
 
 export function webConfig(applicationId: string): WebConfig | undefined {
@@ -39,7 +43,7 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-type Cookie = "session" | "state";
+type Cookie = "session" | "state" | "return";
 
 export function webAuth(config: WebConfig) {
   const secure = config.baseUrl.protocol === "https:";
@@ -50,7 +54,7 @@ export function webAuth(config: WebConfig) {
     const prefix = cookieName(key) + "=";
     const value = req.headers.cookie?.split(";").map((part) => part.trim())
       .find((part) => part.startsWith(prefix))?.slice(prefix.length);
-    if (value && /^[\w-]{43}$/.test(value)) return value;
+    if (value && (key === "return" ? /^20\d\d-(0[1-9]|1[0-2])$/.test(value) : /^[\w-]{43}$/.test(value))) return value;
   }
 
   function setCookie(res: ServerResponse, key: Cookie, value: string, maxAge: number): void {
@@ -60,9 +64,10 @@ export function webAuth(config: WebConfig) {
   }
 
   return {
-    login(res: ServerResponse): string {
+    login(res: ServerResponse, target?: string): string {
       const state = randomToken();
       setCookie(res, "state", state, STATE_SECONDS);
+      setCookie(res, "return", target ?? "", target ? STATE_SECONDS : 0);
       const url = new URL("https://discord.com/oauth2/authorize");
       url.search = new URLSearchParams({
         client_id: config.applicationId, redirect_uri: redirectUri,
@@ -100,6 +105,12 @@ export function webAuth(config: WebConfig) {
       }
       const { id } = await profile.json() as { id?: string };
       if (id && /^\d+$/.test(id)) return id;
+    },
+
+    takeReturn(req: IncomingMessage, res: ServerResponse): string {
+      const month = readCookie(req, "return");
+      setCookie(res, "return", "", 0);
+      return month ? "/meetings/" + month : "/";
     },
 
     start(req: IncomingMessage, res: ServerResponse, memberId: string): void {

@@ -39,7 +39,9 @@
 
     <p id="status" role="status">Loading Dewey…</p>
 
+    <section id="meeting" hidden aria-labelledby="meeting-title"></section>
     <div id="club" hidden>
+      <section id="next-meeting" hidden aria-label="Next confirmed meeting"></section>
       <div class="dashboard">
         <section id="schedule" aria-labelledby="schedule-heading">
           <h1 id="schedule-heading">Upcoming schedule</h1>
@@ -82,6 +84,23 @@
       <section id="history" aria-labelledby="history-heading">
         <h2 id="history-heading">Past picks</h2>
         <ol id="past" class="book-list"></ol>
+        <form id="historical-month" hidden>
+          <label for="history-month">Historical meeting month</label>
+          <div class="input-row">
+            <input id="history-month" type="month" required>
+            <button type="submit">Open month</button>
+          </div>
+        </form>
+      </section>
+      <section id="calendar-subscription" hidden aria-labelledby="calendar-title">
+        <h2 id="calendar-title">Club calendar</h2>
+        <p>In Apple Calendar or Outlook, add a calendar by URL. In Google Calendar, choose Other calendars, then From URL.</p>
+        <label for="calendar-url">Private subscription URL</label>
+        <div class="input-row">
+          <input id="calendar-url" type="url" readonly>
+          <button id="copy-calendar" type="button">Copy URL</button>
+        </div>
+        <p id="calendar-status" role="status" hidden></p>
       </section>
     </div>
   </main>

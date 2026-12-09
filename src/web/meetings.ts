@@ -1,0 +1,62 @@
+import { compareSlots, type Schedule } from "../types.js";
+import { directions, monthKey, type Month } from "../meetings/planning.js";
+import { jobFailures } from "../meetings/jobs.js";
+import { canPickerManage, emptyMeeting, previousMeetingTime, selectedRestaurants, type Meeting } from "../meetings/store.js";
+import type { WebConfig } from "./auth.js";
+
+export function status(meeting: Meeting): string {
+  if (meeting.polls.some(poll => poll.state === "decision")) return "Awaiting picker decision";
+  if (meeting.polls.some(poll => poll.state === "posting")) return "Opening voting";
+  if (meeting.polls.some(poll => poll.state === "open" || poll.state === "closing")) return "Voting open";
+  if (meeting.cancelled) return "Cancelled";
+  return meeting.confirmed ? "Confirmed" : "Not scheduled";
+}
+
+function discordLink(config: WebConfig, messageId: string | undefined): string | undefined {
+  if (messageId && config.guildId && config.meetingChannelId) {
+    return "https://discord.com/channels/" + config.guildId + "/" + config.meetingChannelId + "/" + messageId;
+  }
+}
+
+export function meetingSummary(meeting: Meeting) {
+  return {
+    status: status(meeting), start: meeting.cancelled ? undefined : meeting.confirmed?.start,
+    zone: meeting.confirmed?.zone, restaurant: meeting.confirmed?.restaurant.name,
+    directions: meeting.confirmed && directions(meeting.confirmed.restaurant).preferred,
+    yes: Object.values(meeting.responses).filter(response => response === "yes").length,
+  };
+}
+
+export function meetingView(config: WebConfig, schedule: Schedule, meetings: Meeting[], month: Month, memberId: string, admin: boolean) {
+  const slot = schedule.rotation.find(slot => compareSlots(slot, month) === 0);
+  if (!slot) return;
+  const meeting = meetings.find(row => compareSlots(row, month) === 0) ?? emptyMeeting(month);
+  const canManage = admin || (slot.memberId === memberId && canPickerManage(meeting));
+  const rsvpEnabled = !!meeting.confirmed && !meeting.cancelled && !meeting.historical;
+  const awaiting = !rsvpEnabled ? [] : schedule.members.filter(member => !meeting.responses[member.discordId]).map(member => member.name);
+  const attending = !rsvpEnabled ? [] : schedule.members.filter(member => meeting.responses[member.discordId] === "yes").map(member => member.name);
+  const no = !rsvpEnabled ? 0 : Object.values(meeting.responses).filter(response => response === "no").length;
+  const decoratePoll = (poll: Meeting["polls"][number]) => ({
+    ...poll, link: discordLink(config, poll.messageId),
+  });
+  const zone = process.env.MEETING_TIMEZONE?.trim() || "America/New_York";
+  return {
+    year: month.year, month: month.month, id: monthKey(month), canManage, admin,
+    picker: schedule.members.find(member => member.discordId === slot.memberId)?.name,
+    book: slot.bookTitle || slot.bookUrl ? { title: slot.bookTitle, author: slot.bookAuthor, url: slot.bookUrl, cover: slot.bookCoverUrl } : undefined,
+    status: status(meeting),
+    meeting: {
+      revision: meeting.revision, confirmed: meeting.confirmed, cancelled: meeting.cancelled, historical: meeting.historical,
+      polls: meeting.polls.map(decoratePoll), archivedPolls: meeting.archivedPolls.map(decoratePoll),
+      ...(canManage && { plan: meeting.plan, reservationNotes: meeting.reservationNotes }),
+      reservation: meeting.reservation,
+    },
+    location: meeting.confirmed && directions(meeting.confirmed.restaurant),
+    announcement: discordLink(config, meeting.announcementId),
+    event: meeting.eventId && config.guildId ? "https://discord.com/events/" + config.guildId + "/" + meeting.eventId : undefined,
+    rsvp: rsvpEnabled ? { attending, awaiting, no, yes: attending.length } : undefined,
+    ...(canManage && { restaurants: selectedRestaurants(meetings), defaultTime: previousMeetingTime(meetings, month, zone),
+      defaultZone: zone, lookup: !!process.env.GOOGLE_PLACES_API_KEY?.trim(), pollsEnabled: !!config.meetingChannelId }),
+    ...(admin && { delivery: jobFailures(month) }),
+  };
+}
