@@ -308,6 +308,7 @@ The bot should come online and register its slash commands. Then in Discord:
 ```bash
 npm run dev    # watches for changes and restarts
 npm run preview:next   # prints the current /next reply payload from local schedule data
+npm test       # runs the source test suite in src/
 ```
 
 ## Production (Raspberry Pi / PM2)
