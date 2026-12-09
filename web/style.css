@@ -134,6 +134,7 @@ button:disabled { opacity: 0.6; cursor: wait; }
 .meeting-breadcrumb a:hover .meeting-back-label { text-decoration-thickness: 2px; }
 .meeting-links { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; }
 .meeting-status { font-weight: 600; }
+.meeting-feedback:empty { display: none; }
 .meeting-form, .meeting-poll { border-block-start: 1px solid var(--line); padding-block: 1rem; }
 .meeting-form { padding-block-start: 1.5rem; }
 .meeting-field { display: block; margin: 0; }

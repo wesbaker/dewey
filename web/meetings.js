@@ -421,8 +421,11 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
   arrow.setAttribute("aria-hidden", "true");
   back.append(arrow, el("span", "Back to schedule", "meeting-back-label"));
   breadcrumb.append(back);
-  container.replaceChildren(breadcrumb, heading, el("p", view.picker ? "Picker: " + view.picker : ""),
-    bookSection, el("p", view.status, "meeting-status"), feedback);
+  container.replaceChildren(breadcrumb, heading, el("p", view.picker ? "Picker: " + view.picker : ""), bookSection);
+  if (!view.canManage || view.status !== "Not scheduled") {
+    container.append(el("p", view.status, "meeting-status"));
+  }
+  container.append(feedback);
   const confirmed = view.meeting.confirmed;
   if (confirmed) {
     const block = el("section", undefined, "meeting-details");
