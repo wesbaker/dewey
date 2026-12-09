@@ -176,6 +176,7 @@ it("gates the schedule and writes only the signed-in member's assignment", async
   expect(page.body).not.toContain('id="next-meeting"');
   expect(page.body).not.toContain('id="pick"');
   expect(page.body).toContain('id="book-picker-template"');
+  expect(page.body).toMatch(/<button[^>]+id="save"[^>]+disabled>Save pick<\/button>/);
   expect(page.body).toContain('href="/#schedule"');
   expect(page.body).not.toContain('href="/#pick"');
   expect(page.body).toContain('href="/#history"');

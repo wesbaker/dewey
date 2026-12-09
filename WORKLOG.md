@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- Kept Save pick visible before book selection and aligned both month-page action rows.
 - Made meeting planning expandable for a fresh month so pickers can save a book separately or plan both at once.
 - Hid the redundant Not scheduled status where the month page shows the planning form.
 - Moved book picking from the standalone home panel to the assigned month page and added a Change book link for saved picks.

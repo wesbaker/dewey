@@ -344,7 +344,7 @@ function editor(parent, view, api, save, showHeading = true) {
     timeMulti.parentElement.hidden = true;
   }
 
-  const actions = el("div", undefined, "meeting-links planner-actions");
+  const actions = el("div", undefined, "meeting-links month-actions");
   if (!view.historicalOnly) {
     const draft = button("Save draft", null, "submit");
     draft.value = "draft";
@@ -400,7 +400,8 @@ export function meetingPage(container, view, api, bookSection = monthBook(view, 
   const feedback = el("p", undefined, "meeting-feedback");
   feedback.setAttribute("role", "status");
   const save = async (data) => {
-    const formButtons = [...container.querySelectorAll("button:not(:disabled)")];
+    const formButtons = [...container.querySelectorAll("button:not(:disabled)")]
+      .filter(control => !bookSection.contains(control));
     for (const control of formButtons) control.disabled = true;
     try {
       const next = await api("/api" + meetingPath(view), {

@@ -73,6 +73,7 @@ export function monthBook(view, api) {
 
   function showSelection(selected) {
     selectedBook = selected;
+    save.disabled = busy || !selected;
     const preview = find("preview");
     preview.replaceChildren();
     selection.hidden = !selected;
@@ -115,6 +116,7 @@ export function monthBook(view, api) {
     } finally {
       busy = false;
       controls.forEach(control => { control.disabled = false; });
+      save.disabled = !selectedBook;
     }
   }
 
