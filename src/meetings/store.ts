@@ -195,7 +195,7 @@ function beginVoting(meeting: Meeting, plan: Plan): void {
 
 export function restartSplitPolls(meeting: Meeting, now: Date): boolean {
   const plan = meeting.votingPlan;
-  if (!plan || !meeting.polls.length || meeting.polls.some(poll =>
+  if (!plan || !meeting.polls.some(poll => poll.state === "open") || meeting.polls.some(poll =>
     !poll.closesAt || (poll.state !== "open" && poll.state !== "resolved"))) {
     return false;
   }

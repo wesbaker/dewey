@@ -1,5 +1,11 @@
 # Worklog
 
+## 2026-12-12
+
+- Refreshed RSVP buttons after a date changes back, preserved picker decisions after delayed polls, and kept rescheduling notices pending across concurrent edits.
+- Recorded first send times for Discord retries and saved announcement links together with their calendar revisions so restarts preserve feed updates.
+- Skipped idle historical meetings after pending Discord work and stopped rewriting unchanged meetings during poll recovery. Added offline regression tests using temporary SQLite databases.
+
 ## 2026-12-09
 
 - Limited historical meeting forms to one restaurant and date, and linked the schedule heading to the club calendar when a subscription URL is available.

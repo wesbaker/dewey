@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { escapeMarkdown, MessageFlags } from "discord.js";
 import { buildBookEmbed } from "../book-embed.js";
+import { withDataStore } from "../data.js";
 import { formatSlot } from "../types.js";
 import { displayPollOptions, monthKey } from "./planning.js";
 import type { Meeting } from "./store.js";
@@ -63,6 +64,9 @@ export function discordMeetings(rest: DiscordRest, config: DiscordMeetingConfig)
   async function findMessage(channel: string, key: string, matches?: (message: Message) => boolean): Promise<Message | undefined> {
     const nonce = nonceFor(key);
     const marker = "Dewey · " + nonce;
+    const first = withDataStore(db => db.prepare("SELECT started_at FROM meeting_sends WHERE nonce = ?").get(nonce));
+    // Allow for clock skew. Older jobs without a timestamp still require full reconciliation.
+    const cutoff = Number(first?.started_at) - 60_000;
     let before: string | undefined;
     for (let index = 0; index < 5; index++) {
       const query = new URLSearchParams({ limit: "100" });
@@ -72,7 +76,7 @@ export function discordMeetings(rest: DiscordRest, config: DiscordMeetingConfig)
         (message.embeds?.some(embed => embed.footer?.text === marker) ||
           (message.poll && message.content?.endsWith("#poll-" + nonce + ">)")) || matches?.(message)));
       if (previous) return previous;
-      if (recent.length < 100) return;
+      if (recent.length < 100 || Date.parse(recent.at(-1)?.timestamp ?? "") < cutoff) return;
       before = recent.at(-1)?.id;
     }
     throw new Error("Could not safely reconcile a previous Discord send in recent history.");
@@ -88,6 +92,10 @@ export function discordMeetings(rest: DiscordRest, config: DiscordMeetingConfig)
       if (previous) return previous;
     }
     const [embed] = body.embeds as Record<string, unknown>[] | undefined ?? [];
+    if (attempt === 1) {
+      withDataStore(db => db.prepare("INSERT OR IGNORE INTO meeting_sends (nonce, started_at) VALUES (?, ?)")
+        .run(nonce, Date.now()));
+    }
     return await rest.post(messages, { body: {
       allowed_mentions: allowed, ...body, nonce, enforce_nonce: true,
       ...(!body.poll && !matches && { embeds: [{ ...embed, footer: { text: marker } }] }),

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { writeSchedule } from "../data.js";
+import { withDataStore, writeSchedule } from "../data.js";
 import { meetingTime, parsePlan, planPolls, pollWinner } from "./planning.js";
 import { getMeeting, recordRsvp, saveMeeting, updateMeeting } from "./store.js";
 import { calendar } from "./calendar.js";
@@ -593,4 +593,148 @@ it("imports only Alan's November 2026 meeting and keeps an existing entry on rer
   });
   expect(recordNovember2026Meeting(now)).toBe("existing-meeting");
   expect(getMeeting(november)).toEqual(saved);
+});
+
+it("refreshes the RSVP buttons when the date changes back between worker passes", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const { discordMeetings } = await import("./discord.js");
+  const { applyDiscordRsvp } = await import("./interactions.js");
+  const config = { guild: "g", channel: "c", bot: "bot", baseUrl: new URL("https://example.org") };
+  let customId = "";
+  const publish = async (_route: string, request?: { body?: unknown }) => {
+    const body = request?.body as { components?: { components: { custom_id: string }[] }[] };
+    if (body.components) customId = body.components[0].components[0].custom_id;
+    return { id: "announcement" };
+  };
+  const discord = discordMeetings({ get: async () => ({}), post: publish, patch: publish }, config);
+  saveMeeting(month, picker, 0, "publish", plan, now);
+  await runMeetingWorker(discord, now);
+  saveMeeting(month, picker, 1, "publish", { ...plan, times: [later] }, now);
+  saveMeeting(month, picker, 2, "publish", plan, now);
+  await runMeetingWorker(discord, new Date(+now + 15_000));
+  applyDiscordRsvp({ customId, guildId: "g", channelId: "c", messageId: "announcement", userId: "222" }, config);
+  expect(getMeeting(month)?.responses).toEqual({ "222": "yes" });
+});
+
+it("keeps picker decisions after both pairs of polls expired six minutes apart", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: async (_meeting: unknown, poll: { kind: string }) => ({
+      messageId: poll.kind, answerIds: [1, 2],
+      closesAt: poll.kind === "restaurant" ? "2026-12-11T20:00:00Z" : "2026-12-11T20:06:00Z",
+    }),
+    readPoll: async () => ({ final: false }), endPoll: vi.fn(), notify: vi.fn(),
+    announcement: async () => "announcement",
+  };
+  saveMeeting(month, picker, 0, "publish", {
+    restaurants: [restaurant, { name: "Second Diner" }], times: [when, later],
+  }, now);
+  await runMeetingWorker(discord, now);
+  await runMeetingWorker(discord, new Date(+now + 15_000));
+  const polls = getMeeting(month)!.polls;
+  expect(polls.map(p => p.state)).toEqual(["decision", "decision"]);
+  for (const poll of polls) {
+    updateMeeting(month, picker, getMeeting(month)!.revision,
+      { action: "resolve", pollId: poll.id, selected: 1 }, now);
+  }
+  await runMeetingWorker(discord, new Date(+now + 30_000));
+  expect(getMeeting(month)?.polls.map(p => p.state)).toEqual(["resolved", "resolved"]);
+  expect(getMeeting(month)?.confirmed?.restaurant.name).toBe("Second Diner");
+});
+
+it("sends the rescheduling notice even when notes change during the Discord edit", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const notices: string[] = [];
+  const discord = {
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(),
+    announcement: async (_meeting: unknown, _context: unknown, kind: string) => {
+      notices.push(kind);
+      if (notices.length === 2) {
+        saveMeeting(month, picker, 2, "publish", { ...plan, times: [later], notes: "Upstairs" }, now);
+      }
+      return "announcement";
+    },
+  };
+  saveMeeting(month, picker, 0, "publish", plan, now);
+  await runMeetingWorker(discord, now);
+  saveMeeting(month, picker, 1, "publish", { ...plan, times: [later] }, now);
+  for (const seconds of [15, 30, 45]) await runMeetingWorker(discord, new Date(+now + seconds * 1000));
+  expect(notices.filter(kind => kind === "change")).toHaveLength(1);
+});
+
+it("revises the calendar link even if the worker stops before recording the publication signature", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(),
+    announcement: async () => "announcement",
+  };
+  saveMeeting(month, picker, 0, "publish", plan, now);
+  withDataStore(db => db.exec(`CREATE TRIGGER interrupt BEFORE UPDATE ON meetings
+    WHEN json_extract(NEW.state, '$.publicationSignature') IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'interrupted'); END`));
+  await expect(runMeetingWorker(discord, new Date(+now + 15_000))).rejects.toThrow("interrupted");
+  withDataStore(db => db.exec("DROP TRIGGER interrupt"));
+  await runMeetingWorker(discord, new Date(+now + 360_000));
+  expect(getMeeting(month)).toMatchObject({ announcementId: "announcement", calendarRevision: 2 });
+});
+
+it("leaves idle historical rows untouched during a worker pass", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  saveMeeting(month, { ...picker, admin: true }, 0, "backfill", plan, new Date("2027-02-01"));
+  withDataStore(db => db.exec(`CREATE TRIGGER readonly_history BEFORE UPDATE ON meetings
+    BEGIN SELECT RAISE(ABORT, 'unexpected history write'); END`));
+  await runMeetingWorker({
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(), announcement: vi.fn(),
+  }, new Date("2027-02-01"));
+});
+
+it("does not rewrite an unchanged confirmed meeting on every tick", async () => {
+  const { runMeetingWorker } = await import("./worker.js");
+  const discord = {
+    postPoll: vi.fn(), readPoll: vi.fn(), endPoll: vi.fn(), notify: vi.fn(),
+    announcement: async () => "announcement",
+  };
+  saveMeeting(month, picker, 0, "publish", plan, now);
+  await runMeetingWorker(discord, now);
+  withDataStore(db => db.exec(`CREATE TRIGGER readonly_idle BEFORE UPDATE ON meetings
+    BEGIN SELECT RAISE(ABORT, 'unexpected idle write'); END`));
+  await runMeetingWorker(discord, new Date(+now + 15_000));
+});
+
+it("retries after restart only when history reaches before the first attempted send", async () => {
+  const { discordMeetings } = await import("./discord.js");
+  const config = { channel: "123", guild: "321", bot: "1", baseUrl: new URL("https://club.example") };
+  const meeting = saveMeeting(month, picker, 0, "publish", plan, now);
+  const post = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "456" });
+  let timestamp = "2099-01-01T00:00:00Z";
+  let id = 10000;
+  const rest = { post, patch: vi.fn(), get: async () => Array.from({ length: 100 }, () => ({
+    id: String(id--), author: { id: "other" }, timestamp,
+  })) };
+  await expect(discordMeetings(rest, config).announcement(meeting, {}, "meeting", "key", 1)).rejects.toThrow("offline");
+  await expect(discordMeetings(rest, config).announcement(meeting, {}, "meeting", "key", 2)).rejects.toThrow("reconcile");
+  expect(post).toHaveBeenCalledTimes(1);
+  timestamp = "2020-01-01T00:00:00Z";
+  expect(await discordMeetings(rest, config).announcement(meeting, {}, "meeting", "key", 3)).toBe("456");
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it("replaces a deleted announcement in a busy channel after a successful initial post", async () => {
+  const { discordMeetings } = await import("./discord.js");
+  const { runMeetingWorker } = await import("./worker.js");
+  const config = { channel: "123", guild: "321", bot: "1", baseUrl: new URL("https://club.example") };
+  const missing = { status: 404 };
+  const rest = {
+    post: vi.fn().mockResolvedValueOnce({ id: "original" }).mockResolvedValueOnce({ id: "replacement" }),
+    patch: vi.fn().mockRejectedValueOnce(missing).mockResolvedValueOnce({ id: "replacement" }),
+    get: async (route: string) => {
+      if (route.endsWith("/original")) throw missing;
+      return Array.from({ length: 100 }, (_, i) => ({ id: String(i), timestamp: "2020-01-01T00:00:00Z" }));
+    },
+  };
+  saveMeeting(month, picker, 0, "publish", plan, now);
+  for (const seconds of [0, 15, 30]) {
+    await runMeetingWorker(discordMeetings(rest, config), new Date(+now + seconds * 1000));
+  }
+  expect(getMeeting(month)?.announcementId).toBe("replacement");
 });
