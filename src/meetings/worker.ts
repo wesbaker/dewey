@@ -4,7 +4,7 @@ import { compareSlots, formatSlot, isActiveMonth, type Member, type RotationSlot
 import { jobFailures, runJob } from "./jobs.js";
 import { localTime, monthKey, pollWinner, type Month } from "./planning.js";
 import {
-  changeMeeting, confirmIfReady, emptyMeeting, getMeeting, listMeetings, persistMeeting, restartSplitPolls,
+  changeMeeting, confirmIfReady, emptyMeeting, getMeeting, listMeetings, loadMeeting, persistMeeting, restartSplitPolls,
   type Meeting, type Poll,
 } from "./store.js";
 
@@ -204,7 +204,7 @@ async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: M
   if (!meeting.confirmed || meeting.historical) return;
   const visible = JSON.stringify([meeting.confirmed, meeting.cancelled, context]);
   const signature = createHash("sha256").update(visible).digest("hex").slice(0, 24);
-  if (meeting.publicationSignature === signature) {
+  if (meeting.publicationSignature === signature && meeting.announcedAttendanceRevision === meeting.attendanceRevision) {
     if (!meeting.cancelled && !expire(meeting.confirmed.start, now) && discord.announcementMissing) {
       await runJob(meeting, "Check Discord announcement", key + ":health", now, async () => {
         if (await discord.announcementMissing!(meeting)) changeMeeting(meeting, current => {
@@ -220,7 +220,7 @@ async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: M
   }
   if (!meeting.cancelled && expire(meeting.confirmed.start, now) && !meeting.announcementId) return;
 
-  const revision = meeting.calendarRevision;
+  let revision = meeting.calendarRevision;
   const prefix = key + ":" + revision + ":" + signature + ":" + (meeting.deliveryGeneration ?? 0);
   const announcementKey = prefix + ":announce";
   await runJob(meeting, "Sync announcement", announcementKey, now, async attempt => {
@@ -232,10 +232,15 @@ async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: M
     if (!canonical || canonical.calendarRevision !== revision) return;
     const id = await discord.announcement(canonical, context, "meeting", prefix, attempt);
     changeMeeting(meeting, latest => {
-      if (id && (!latest.announcementId || latest.announcementId === canonical.announcementId)) {
-        latest.announcementId = id;
-      }
-      if (id && !canonical.announcementId) latest.announcedAttendanceRevision = canonical.attendanceRevision;
+      if (!id || latest.announcementId !== canonical.announcementId) return;
+      latest.announcementStarted = false;
+      if (id === latest.announcementId) return;
+      latest.announcementId = id;
+      latest.calendarRevision++;
+      latest.updatedAt = now.toISOString();
+      // Account only for our link update. Concurrent web edits still invalidate this pass.
+      revision++;
+      if (!canonical.announcementId) latest.announcedAttendanceRevision = canonical.attendanceRevision;
     });
   });
   const finished = withDataStore(db => !!db.prepare("SELECT 1 FROM meeting_jobs WHERE job_key = ? AND finished = 1")
@@ -245,7 +250,8 @@ async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: M
     const kind = meeting.cancelled ? "cancel" : "change";
     await runJob(meeting, "Announce meeting change", key + ":change:" + meeting.attendanceRevision, now, async attempt => {
       const latest = getMeeting(meeting);
-      if (latest?.calendarRevision === revision) await discord.announcement(latest, context, kind, prefix + ":change", attempt);
+      if (latest?.calendarRevision !== revision) return 15_000;
+      await discord.announcement(latest, context, kind, prefix + ":change", attempt);
     });
   }
   const changeFinished = !meeting.announcementId || meeting.attendanceRevision === meeting.announcedAttendanceRevision ||
@@ -255,10 +261,6 @@ async function synchronize(discord: MeetingDiscord, meeting: Meeting, context: M
     if (current.calendarRevision !== revision) return;
     current.publicationSignature = signature;
     current.announcedAttendanceRevision = meeting.attendanceRevision;
-    if (current.announcementId !== meeting.announcementId) {
-      current.calendarRevision++;
-      current.updatedAt = now.toISOString();
-    }
   });
 }
 
@@ -293,10 +295,13 @@ export async function runMeetingWorker(discord: MeetingDiscord, now = new Date()
     }
     const existingPolls = [...meeting.polls.filter(poll => poll.state !== "posting"), ...meeting.archivedPolls];
     await Promise.all(existingPolls.map(poll => syncPoll(discord, meeting, poll, now)));
-    const latest = changeMeeting(meeting, current => {
-      restartSplitPolls(current, now);
+    if (meeting.historical) continue;
+    const latest = withDataStoreTransaction(db => {
+      const current = loadMeeting(db, meeting);
+      if (current && restartSplitPolls(current, now)) persistMeeting(db, current);
       return current;
-    }) ?? meeting;
+    });
+    if (!latest) continue;
     await synchronize(discord, latest, context, now);
     await pickerNotices(discord, latest, context, now);
     await remindMeetingHost(discord, latest, now);

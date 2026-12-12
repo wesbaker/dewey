@@ -24,6 +24,10 @@ export function createMeetingSchema(db: DatabaseSync): void {
       finished INTEGER NOT NULL DEFAULT 0,
       last_error TEXT
     );
+    CREATE TABLE IF NOT EXISTS meeting_sends (
+      nonce TEXT PRIMARY KEY,
+      started_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS restaurant_lookup_usage (
       day TEXT PRIMARY KEY,
       requests INTEGER NOT NULL

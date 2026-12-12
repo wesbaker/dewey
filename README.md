@@ -131,11 +131,15 @@ the same row. Each override row names the poll it changes. Cancel voting
 before editing the options. Each poll closes on its Discord timer. Dewey syncs finalized tallies,
 sends the picker a Discord DM for ties and empty polls, and announces the
 confirmed meeting in the channel once both choices are settled.
+If Discord returns closing times at least five minutes apart, Dewey restarts
+the pair once when there is time. If the problem persists, the picker’s
+manual choices settle the polls.
 
 Once confirmed, Dewey posts the meeting date, time, and restaurant in Discord.
 Members use **Attending** or **Not attending** on the announcement to RSVP. The picker uses
 the Yes headcount on the month page to make any restaurant arrangements.
-A change to the start date or time opens a fresh round of RSVPs. The Discord
+A change to the start date or time opens a fresh round of RSVPs, even
+if the picker switches back before Discord updates. The Discord
 update links directly to the RSVP buttons on the original announcement.
 Once the meeting is confirmed, use **Change meeting** to reopen the planner. Dewey sends
 planning reminders to the picker. The club calendar includes confirmed meetings
@@ -147,6 +151,10 @@ schedule** to open the subscription URL.
 Within 24 hours of a confirmed meeting, Dewey posts once in the meeting
 channel, mentions the current picker, and reports the current **Attending**
 count. Cancelled and past meetings do not send this reminder.
+
+Dewey records the first Discord send attempt in SQLite. On retry it checks
+up to 500 recent messages for a previous delivery. If those messages do
+not reach back far enough to rule out a duplicate, delivery stays pending.
 
 The local meeting preview includes book picks for a confirmed upcoming meeting
 and a past meeting, plus an open month for trying the planner.
